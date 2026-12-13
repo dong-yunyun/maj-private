@@ -19,6 +19,7 @@
 | `design-p2.md` | 二阶段（详细）设计 |
 | `traceability.md` | REQ→FP→TP 追溯矩阵 |
 | `dev-report.md` | 开发完成报告（含验证证据） |
+| `agents-guide.md` | AI 编码参考（同步到代码库根 AGENTS.md） |
 | `reviews/clarification_review-r1.md` | 评审记录 |
 | `reviews/clarification_review-r2.md` | 评审记录 |
 | `reviews/clarification_review-r3.md` | 评审记录 |
