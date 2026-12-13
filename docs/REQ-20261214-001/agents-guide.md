@@ -17,22 +17,27 @@
 
 | 模块 | 职责（单一） | 对外接口 / 契约 |
 |---|---|---|
-| `engine-bridge`（Rust） | 规则裁决唯一宿主：窗口原语、每步 I1~I6、22 字段投影、牌山、快照、记录行 | stdio JSONL：`new_game/wall/step/next/options/submit/view/...` + `{t,status,next,invariant}` 信封；错误码只在 `errors.rs` |
+| `engine-bridge`（Rust） | 规则裁决唯一宿主：窗口原语、每步 I1~I6、22 字段投影、牌山、**快照/恢复/指纹/复盘**、记录行 | stdio JSONL：`new_game/wall/submit/view/options/snapshot/restore/fingerprint/replay` + `{t,status,next,invariant,digest,records,chain}` 信封；错误码只在 `errors.rs` |
 | `engine-bridge/contracts/player_view_v1.fields.json` | 22 字段名 + 顺序的**单一来源** | Rust `project.rs::PLAYER_VIEW_FIELDS` 编译期 `include_str!` 并 `contract_tests` 对拍；Python 运行时读取；`R8` 跨语言断言 |
 | `src/rimj/contracts/` | 帧契约、错误码表、22 字段白名单 | `view_schema.py`（从契约 JSON 载入 `VIEW_FIELDS`）、`errors.py` |
-| `src/rimj/bridge/client.py` | JSONL 子进程客户端（单飞锁 + 读线程） | `start/new_game/wall/step/next/options/submit/view` |
-| `src/rimj/session/match.py` | 会话状态机（窗口守卫顺序 / W3 / W4 / 令牌 / 重连 / 让座 / 计时器 / recheck） | `advance/run_session/submit_choice/reconnect/lock_godmode/view_for`；`session_lock` 串行化 |
+| `src/rimj/bridge/client.py` | JSONL 子进程客户端（单飞锁 + 读线程） | `start/new_game/wall/submit/view/options/snapshot/restore/fingerprint/replay` |
+| `src/rimj/session/match.py` | 会话状态机（窗口守卫顺序 / W3 / W4 / 令牌 / 重连 / 让座 / 计时器 / recheck / 快照恢复） | `advance/run_session/submit_choice/reconnect/lock_godmode/snapshot_to/restore_from`；`session_lock` 串行化 |
 | `src/rimj/session/human.py` | 真人 WS 网关：下发 options → 阻塞等上行（270s 提示、300s 超时） | `bind/unbind/emit/wait_choice/deliver/pending_for` |
 | `src/rimj/session/timers.py` | 最小堆计时器（真人 300s / 机器 3s） | `arm/arm_for_seat/cancel/elapsed_ms/remaining_ms/due` |
-| `src/rimj/server/` | HTTP 路由、RFC6455 帧层、连接↔席位 | `RimjHttpServer`、`make_upgrade_handler`、`ws_server.WsServer` |
+| `src/rimj/server/` | HTTP 路由、RFC6455 帧层、连接↔席位、**复盘对账注入点** | `RimjHttpServer(replay_verifier=…)`、`make_upgrade_handler`、`ws_server.WsServer` |
 | `src/rimj/telemetry/` | 阶段标记日志 + `/healthz` 字段装配（单一来源） | `STAGE_TAGS`、`emit(stage,...)`、`healthz_payload(provider, config)` |
-| `src/rimj/records/writer.py` | `events.jsonl` + `meta` + `settlement`（原子写） | `open/append/write_meta/write_settlement/close` |
+| `src/rimj/records/writer.py` | `events.jsonl`（引擎 `RecordLine` 原文）+ `meta/settlement/snapshot`（原子写） | `append_line/write_meta/write_settlement/write_snapshot` |
 | `web/` | 渲染与交互（只吃 22 字段 + UIModel） | `RimjBoard.renderView`、`RimjActions.connect/sendChoice` |
 
-**WS 下行帧契约**（`main.make_upgrade_handler` + `HumanGateway`）：
-`welcome{seat,seat_token,schema_version}` → `options{window,seat,actions,deadline_ms,view}` →
-`view{commit_seq,data}` / `ack{window}` / `hint{remaining_ms}` / `error{code}` / `end{state,...}`。
-上行只有 `choose{window,seat_token,action|choice_index}` 与 `reconnect`；`seat_token` 只在 welcome 下发。
+**WS 下行帧契约**：`welcome{seat,seat_token,schema_version}` → `options{window,seat,actions,deadline_ms,view}`
+→ `view{commit_seq,data}` / `ack{window}` / `hint{remaining_ms}` / `error{code}` / `end{state,...}`；
+上行只有 `choose{window,seat_token,action|choice_index}` 与 `reconnect`。
+
+**记录 / 复盘契约**：
+* `events.jsonl` = 引擎 `RecordLine` JSONL：首行 `{"header":{...}}`，其后 `message_received`/`message_processed` 双行对（桥接 `record::codec::encode_line` 原文，Python 只追加不改写）。
+* `settlement.json.replay_chain = {algo:"sha256-chain", tip, steps:[{n, digest, state}]}`：`digest` 是链环摘要（`record_out::append_processed`+`chain_step`），`state` 是该步状态指纹（`snapshot::digest`）。
+* `snapshot.json = {commit_seq, round_index, digest, state, captured_at}`；`restore` 必须命中 `expect_digest`，且请求带 `seed`（单行 ≤4096，故传路径而非内联 state）。
+* `GET /replay/<seed>?step=n`（n = 第 n 个 `message_processed`，1..len(chain)）真实重放并比对：状态指纹不符或链环不符 → **422 `REPLAY_MISMATCH`**；旧记录/未接桥接 → `chain_ok:false, chain_state:"absent"`（**绝不硬编码 True**）。
 
 契约硬边界：①`invariant{}` 只由 Rust 产出，Python 只读 `failed` 执行中止，**永不**下发浏览器；
 ②22 字段只有契约 JSON 一个来源；③升级后由 `make_upgrade_handler` 接管裸 socket（`rbufsize=0`），
@@ -45,7 +50,7 @@
 **你自己的 shell 不可用**（`sandbox-local: windows-acl workspace grant failed: Win32 5`）。
 用 `req_verify(names=["build"|"unit"|"lint"|"functional"|"nfr"])`；日志在
 `.requirements/REQ-20261214-001/evidence/EV-*-*.log`。**注意：stdout 过长时插件只保留尾部**，
-所以功能用例的 PASS 行可能被截掉——以 `exitCode: 0` + 末尾 `RESULT: OK` 为准。
+早期 PASS 行可能被截掉——以 `exitCode: 0` + 末尾 `RESULT: OK` 为准。
 
 ### 3.2 宿主 shell 的四条硬约束（已在 `scripts/lib.ps1` 封装）
 
@@ -59,7 +64,7 @@
 
 `os.makedirs` 被拒（`WinError 5`）：`test.ps1` 预建 `rimj-records/<seed>`、`rimj-checks/replays/<seed>`。
 `build.ps1` 每次打印 `repo_write_probe = DENIED` → `Cargo.lock` 未入库、`data/records` 落 TMP。
-提交由需求提出人在可写环境执行（见 §12 的 `scripts/git_commit.ps1`）。
+提交由需求提出人在可写环境执行（§12 的 `scripts/git_commit.ps1`）。
 
 ## 4. 技术栈（冻结，不得偏离）
 
@@ -79,8 +84,9 @@ src/rimj/ contracts/ bridge/ session/{match,timers,human}.py view/ server/
           bots/ records/ telemetry/ invariants/ main.py
 web/ css/tiles.css js/{board,actions,spectator}.js index.html selftest.html
 scripts/ env.ps1 lib.ps1 build.ps1 test.ps1 stress_engine.ps1 serve.ps1 git_commit.ps1
-tests/ isolation/check_static.py server_checks.py batch5_checks.py serve_smoke.py
-       integration/{e2e_full_game.py,ws_e2e.py}
+tests/ isolation/{check_static.py,run_isolation.py,test_v1..v5,test_u1..u6}
+       server_checks.py batch5_checks.py serve_smoke.py
+       integration/{e2e_full_game.py,ws_e2e.py,snapshot_replay_case.py}
 docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
 ```
 
@@ -93,12 +99,13 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
 |---|---|
 | `build` | `pwsh -NoProfile -File scripts/build.ps1` → `cargo build --release --offline`（`+stable-x86_64-pc-windows-gnu`，TMP 镜像） |
 | `unit` | `pwsh -NoProfile -File scripts/test.ps1 -Suite unit` → `cargo test --offline --all-features` |
-| `lint` | `pwsh -NoProfile -File scripts/test.ps1 -Suite static`（`check_static.py` 的 R1~R8） |
+| `lint` | `pwsh -NoProfile -File scripts/test.ps1 -Suite static`（`check_static.py` R1~R8 + `run_isolation.py` 13 项） |
 | `functional` | `pwsh -NoProfile -File scripts/test.ps1 -Suite functional` |
 | `nfr` | `pwsh -NoProfile -File scripts/stress_engine.ps1`（默认 **10000 局**，判据 `basis=round`、门槛 2000 µs） |
 
 * `functional` 依次跑：3 个 Rust 示例 + e2e 整局 + `server_checks.py` + `batch5_checks.py` +
-  `serve_smoke.py` + `tests/integration/ws_e2e.py`（真实 socket 真人整局：welcome/options/choose/view/end）。
+  `serve_smoke.py` + `tests/integration/ws_e2e.py`（真实 socket 真人整局）+
+  `tests/integration/snapshot_replay_case.py`（快照恢复 + 复盘三跳转点对账）。
 * `isolation` / `consistency` 仍显式 SKIP（不允许空套件假装通过）。
 * 引擎自带基线（271 项）：`scripts/build.ps1 -Task baseline`。
 * **Q-006 判据口径**：依据 **ESC-005** 真人裁决（`.requirements/REQ-20261214-001/state.json` 的
@@ -132,7 +139,7 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
 | 新增/删除视图字段 | 先改契约 JSON，再改 `project.rs` 与 `view_schema.py`（R8 会强制三处一致） |
 | 新增桥接命令 | 按 `step` 信封风格扩展 `protocol.rs`/`main.rs`，不破坏既有字段 |
 | 新增前端交互 | `web/js/actions.js`（`connect/sendChoice`）；渲染只吃 22 字段 + UIModel |
-| 新增静态红线 | `tests/isolation/check_static.py`（违例必须让 `lint` 非 0） |
+| 新增静态红线 | `tests/isolation/check_static.py`（违例必须让 `lint` 非 0）；隔离断言加 `tests/isolation/test_*.py`（`run_isolation.py` 自动收集） |
 | 新增机器人 | `bots/registry.py::make` + `TAKEOVER_ALLOWED`（真人永不加入） |
 | 新增 WS 上行帧 | `ws_server.py::on_text` 派发 + `ws_frame.py` 复用编码；不要另写帧循环 |
 
@@ -143,7 +150,7 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
 
 ## 11. 本次变更影响（REQ-20261214-001）
 
-* 新增 Rust crate `riichi-bridge`（窗口原语、每步 I1~I6、22 字段投影、牌山、快照、记录行）。
+* 新增 Rust crate `riichi-bridge`（窗口原语、每步 I1~I6、22 字段投影、牌山、快照/恢复/指纹/复盘、记录行）。
 * 新增 Python 包 `rimj`（契约/bridge/session/view/server/bots/records/telemetry/invariants）。
 * 新增前端 `web/`（9 分区、纯 CSS 34 牌、观战条与时间轴、真实 WS 上行、`selftest.html`）。
 * 新增脚本层（`env/lib/build/test/stress_engine/serve/git_commit`）与五类门禁接线。
@@ -156,12 +163,9 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
   → 打印 `git log -1 --oneline`；只在「需要把工作区变更落库」时由有权限侧执行）。
 * `scripts/diag.ps1` 是 ESC-004 期间的调试探针，**待删除**（删除需在可写环境执行，见上一行脚本的提交批次）。
 * `Cargo.lock` 未入库（仓库只读）；构建依赖 TMP 镜像每次重解析（约 40s/次）。
-* `data/records` 落 TMP + 预建目录（环境绕行）；另：`events.jsonl` 仍是自定义 `{"kind":"step"}` 行，
-  尚未切到引擎 `RecordLine`（**F-037 未完成**：snapshot/restore/fingerprint/replay 命令、`replay_chain`、
-  `?step=n` 真实对账均待补）。
+* `data/records` 落 TMP + 预建目录（环境绕行）；`snapshot.json` 同目录原子替换（每 50 步一个恢复点）。
 * `heuristic_bot` 是可见信息启发式，不是真向听计算。
-* 无浏览器渲染自动化：前端只做静态/协议检查 + `selftest.html` 人工确认。
-* `isolation` / `consistency` 套件仍显式 SKIP；`tests/isolation/` 仅 `check_static.py`，
-  design-p2 §9 的 13 个隔离测试文件尚未补齐（**F-043 未完成**）。
-* `recheck` 已接入会话（每 250 步一次，只告警）；`telemetry` 四标记 `[bridge]/[invariant]/[recheck]/[record]`
-  与 `/healthz` 单源装配已落地。
+* 无浏览器渲染自动化：前端只做静态/协议检查 + `selftest.html` 人工确认；V5 前端校验用
+  源码级可执行断言（`tests/isolation/test_v5_client_reject.py`，环境限制下的替代方案）。
+* `isolation` / `consistency` 套件仍显式 SKIP；`tests/isolation/` 的 V1~V5 / U1~U6 共 13 项已由
+  `run_isolation.py` 接入 `lint` 槽（不是 SKIP）。
