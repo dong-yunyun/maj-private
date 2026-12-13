@@ -1,0 +1,71 @@
+==========================================================================
+1) 特殊情况形：七对子 / 国士 能否被识别
+==========================================================================
+
+[七对子]
+  is_winning_hand(ron) = True
+  get_winning_combinations 数量 = 0
+
+[国士]
+  is_winning_hand(ron) = True
+  get_winning_combinations 数量 = 0
+
+直接调用 YakuChecker 的特殊役检测:
+  chiitoitsu: CHIITOITSU han=2
+  kokushi: KOKUSHI_MUSOU_JUUSANMEN han=26
+
+
+==========================================================================
+2) 牌山注入与确定性
+==========================================================================
+  RuleEngine(4) ok, phase=GamePhase.INIT
+  tileset attr: NoneType
+  构造牌山 136 张
+  TileSet ok, wall_remaining=0
+  注入失败: AttributeError: property 'tileset' of 'RuleEngine' object has no setter
+Traceback (most recent call last):
+  File "D:\harnesstest\verify\t3_probe.py", line 95, in <module>
+    eng.tileset = ts
+    ^^^^^^^^^^^
+AttributeError: property 'tileset' of 'RuleEngine' object has no setter
+
+
+
+==========================================================================
+3) 对局流程：start_game → 摸切循环
+==========================================================================
+  start_game ok, phase=GamePhase.INIT
+  current player=0
+  wall_remaining=None
+  dora indicators=[]
+  start_game 异常: IndexError: list index out of range
+Traceback (most recent call last):
+  File "D:\harnesstest\verify\t3_probe.py", line 115, in <module>
+    h = eng.get_hand(p)
+        ^^^^^^^^^^^^^^^
+  File "D:\harnesstest\verify\vendor\pyriichi\rules.py", line 1923, in get_hand
+    return self._hands[player]
+           ~~~~~~~~~~~^^^^^^^^
+IndexError: list index out of range
+
+
+逐步执行:
+  执行异常: RuleError: 玩家 0 不能執行操作 GameAction.DRAW
+Traceback (most recent call last):
+  File "D:\harnesstest\verify\t3_probe.py", line 125, in <module>
+    res = eng.execute_action(0, GameAction.DRAW)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\harnesstest\verify\vendor\pyriichi\rules.py", line 570, in execute_action
+    raise RuleError("action_not_allowed", {"player": player, "action": action})
+pyriichi.errors.RuleError: 玩家 0 不能執行操作 GameAction.DRAW
+
+
+
+==========================================================================
+4) 振听三函数 / 流局判定 可用性
+==========================================================================
+  is_furiten(0) 异常: IndexError: list index out of range
+  check_furiten_discards(0) 异常: IndexError: list index out of range
+  check_furiten_riichi(0) = False
+  check_furiten_temp(0) = False
+  check_ryuukyoku() = None

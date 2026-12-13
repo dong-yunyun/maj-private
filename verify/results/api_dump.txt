@@ -1,0 +1,172 @@
+======================================================================
+mahjong 2.3.0
+======================================================================
+version: ?
+path: D:\harnesstest\verify\vendor\mahjong\__init__.py
+
+submodules:
+  mahjong.agari
+  mahjong.constants
+  mahjong.hand_calculating
+  mahjong.hand_calculating.divider
+  mahjong.hand_calculating.fu
+  mahjong.hand_calculating.hand
+  mahjong.hand_calculating.hand_config
+  mahjong.hand_calculating.hand_response
+  mahjong.hand_calculating.scores
+  mahjong.hand_calculating.yaku
+  mahjong.hand_calculating.yaku_config
+  mahjong.hand_calculating.yaku_list
+  mahjong.hand_calculating.yaku_list.aka_dora
+  mahjong.hand_calculating.yaku_list.chankan
+  mahjong.hand_calculating.yaku_list.chantai
+  mahjong.hand_calculating.yaku_list.chiitoitsu
+  mahjong.hand_calculating.yaku_list.chinitsu
+  mahjong.hand_calculating.yaku_list.chun
+  mahjong.hand_calculating.yaku_list.daburu_open_riichi
+  mahjong.hand_calculating.yaku_list.daburu_riichi
+  mahjong.hand_calculating.yaku_list.dora
+  mahjong.hand_calculating.yaku_list.haitei
+  mahjong.hand_calculating.yaku_list.haku
+  mahjong.hand_calculating.yaku_list.hatsu
+  mahjong.hand_calculating.yaku_list.honitsu
+  mahjong.hand_calculating.yaku_list.honroto
+  mahjong.hand_calculating.yaku_list.houtei
+  mahjong.hand_calculating.yaku_list.iipeiko
+  mahjong.hand_calculating.yaku_list.ippatsu
+  mahjong.hand_calculating.yaku_list.ittsu
+  mahjong.hand_calculating.yaku_list.junchan
+  mahjong.hand_calculating.yaku_list.nagashi_mangan
+  mahjong.hand_calculating.yaku_list.open_riichi
+  mahjong.hand_calculating.yaku_list.pinfu
+  mahjong.hand_calculating.yaku_list.renhou
+  mahjong.hand_calculating.yaku_list.riichi
+  mahjong.hand_calculating.yaku_list.rinshan
+  mahjong.hand_calculating.yaku_list.round_wind_east
+  mahjong.hand_calculating.yaku_list.round_wind_north
+  mahjong.hand_calculating.yaku_list.round_wind_south
+  mahjong.hand_calculating.yaku_list.round_wind_west
+  mahjong.hand_calculating.yaku_list.ryanpeiko
+  mahjong.hand_calculating.yaku_list.sanankou
+  mahjong.hand_calculating.yaku_list.sankantsu
+  mahjong.hand_calculating.yaku_list.sanshoku
+  mahjong.hand_calculating.yaku_list.sanshoku_douko
+  mahjong.hand_calculating.yaku_list.seat_wind_east
+  mahjong.hand_calculating.yaku_list.seat_wind_north
+  mahjong.hand_calculating.yaku_list.seat_wind_south
+  mahjong.hand_calculating.yaku_list.seat_wind_west
+  mahjong.hand_calculating.yaku_list.shosangen
+  mahjong.hand_calculating.yaku_list.tanyao
+  mahjong.hand_calculating.yaku_list.toitoi
+  mahjong.hand_calculating.yaku_list.tsumo
+  mahjong.hand_calculating.yaku_list.ura_dora
+  mahjong.hand_calculating.yaku_list.yakuman
+  mahjong.hand_calculating.yaku_list.yakuman.chiihou
+  mahjong.hand_calculating.yaku_list.yakuman.chinroto
+  mahjong.hand_calculating.yaku_list.yakuman.chuuren_poutou
+  mahjong.hand_calculating.yaku_list.yakuman.daburu_chuuren_poutou
+  mahjong.hand_calculating.yaku_list.yakuman.daburu_kokushi
+  mahjong.hand_calculating.yaku_list.yakuman.daichisei
+  mahjong.hand_calculating.yaku_list.yakuman.daisangen
+  mahjong.hand_calculating.yaku_list.yakuman.daisharin
+  mahjong.hand_calculating.yaku_list.yakuman.daisuushi
+  mahjong.hand_calculating.yaku_list.yakuman.kokushi
+  mahjong.hand_calculating.yaku_list.yakuman.paarenchan
+  mahjong.hand_calculating.yaku_list.yakuman.renhou_yakuman
+  mahjong.hand_calculating.yaku_list.yakuman.ryuisou
+  mahjong.hand_calculating.yaku_list.yakuman.sashikomi
+  mahjong.hand_calculating.yaku_list.yakuman.shosuushi
+  mahjong.hand_calculating.yaku_list.yakuman.suuankou
+  mahjong.hand_calculating.yaku_list.yakuman.suuankou_tanki
+  mahjong.hand_calculating.yaku_list.yakuman.suukantsu
+  mahjong.hand_calculating.yaku_list.yakuman.tenhou
+  mahjong.hand_calculating.yaku_list.yakuman.tsuisou
+  mahjong.meld
+  mahjong.shanten
+  mahjong.tile
+  mahjong.utils
+
+--- key classes ---
+
+mahjong.hand_calculating.hand.HandCalculator
+  signature: (self, /, *args, **kwargs)
+
+mahjong.hand_calculating.hand_config.HandConfig
+  signature: (self, is_tsumo: bool = False, is_riichi: bool = False, is_ippatsu: bool = False, is_rinshan: bool = False, is_chankan: bool = False, is_haitei: bool = False, is_houtei: bool = False, is_daburu_riichi: bool = False, is_nagashi_mangan: bool = False, is_tenhou: bool = False, is_renhou: bool = False, is_chiihou: bool = False, is_open_riichi: bool = False, player_wind: int | None = None, round_wind: int | None = None, kyoutaku_number: int = 0, tsumi_number: int = 0, paarenchan: int = 0, options: mahjong.hand_calculating.hand_config.OptionalRules | None = None, num_nuki_dora: int = 0) -> None
+
+mahjong.hand_calculating.hand_config.OptionalRules
+  signature: (self, has_open_tanyao: bool = False, has_aka_dora: bool = False, has_double_yakuman: bool = True, kazoe_limit: int = 0, kiriage: bool = False, fu_for_open_pinfu: bool = True, fu_for_pinfu_tsumo: bool = False, renhou_as_yakuman: bool = False, has_daisharin: bool = False, has_daisharin_other_suits: bool = False, has_sashikomi_yakuman: bool = False, limit_to_sextuple_yakuman: bool = True, paarenchan_needs_yaku: bool = True, has_daichisei: bool = False, is_three_player: bool = False) -> None
+
+estimate_hand_value signature:
+  (tiles: collections.abc.Collection[int], win_tile: int, melds: collections.abc.Collection[mahjong.meld.Meld] | None = None, dora_indicators: collections.abc.Collection[int] | None = None, config: mahjong.hand_calculating.hand_config.HandConfig | None = None, scores_calculator_factory: type[mahjong.hand_calculating.scores.ScoresCalculator] = <class 'mahjong.hand_calculating.scores.ScoresCalculator'>, ura_dora_indicators: collections.abc.Collection[int] | None = None) -> mahjong.hand_calculating.hand_response.HandResponse
+
+TilesConverter methods:
+  find_34_tile_in_136_array
+  one_line_string_to_136_array
+  one_line_string_to_34_array
+  string_to_136_array
+  string_to_34_array
+  to_136_array
+  to_34_array
+  to_one_line_string
+
+
+======================================================================
+pyriichi 0.1.1
+======================================================================
+version: 0.1.1
+path: D:\harnesstest\verify\vendor\pyriichi\__init__.py
+
+submodules:
+  pyriichi.enum_utils
+  pyriichi.errors
+  pyriichi.game_state
+  pyriichi.hand
+  pyriichi.player
+  pyriichi.rules
+  pyriichi.rules_config
+  pyriichi.scoring
+  pyriichi.tiles
+  pyriichi.utils
+  pyriichi.yaku
+
+top-level names:
+  ActionResult (type)
+  GameAction (EnumType)
+  GamePhase (EnumType)
+  GameState (type)
+  GameStateError (type)
+  Hand (type)
+  HandError (type)
+  Meld (type)
+  MeldType (EnumType)
+  PyRiichiError (type)
+  RuleEngine (type)
+  RuleError (type)
+  RulesetConfig (type)
+  RyuukyokuResult (type)
+  RyuukyokuType (EnumType)
+  ScoreCalculator (type)
+  ScoreResult (type)
+  Suit (EnumType)
+  Tile (type)
+  TileError (type)
+  TileSet (type)
+  WinResult (type)
+  Wind (EnumType)
+  Yaku (EnumType)
+  YakuChecker (type)
+  YakuResult (type)
+  enum_utils (module)
+  errors (module)
+  format_tiles (function)
+  game_state (module)
+  hand (module)
+  is_winning_hand (function)
+  parse_tiles (function)
+  rules (module)
+  rules_config (module)
+  scoring (module)
+  tiles (module)
+  utils (module)
+  yaku (module)

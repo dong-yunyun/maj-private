@@ -1,0 +1,403 @@
+==================================================================
+Tile  (type)  mod=pyriichi.tiles
+  __init__: (self, suit: pyriichi.tiles.Suit, rank: int, is_red_dora: bool = False)
+  members:
+    get_name(self, locale: str = 'zh') -> str
+    is_honor(?)
+    is_red_dora(?)
+    is_simple(?)
+    is_terminal(?)
+    is_yaochuu(?)
+    rank(?)
+    suit(?)
+==================================================================
+Hand  (type)  mod=pyriichi.hand
+  __init__: (self, tiles: List[pyriichi.tiles.Tile])
+  members:
+    add_tile(self, tile: pyriichi.tiles.Tile) -> None
+    calculate_tenpai_discards(self) -> List[pyriichi.tiles.Tile]
+    can_chi(self, tile: pyriichi.tiles.Tile, from_player: int) -> List[List[pyriichi.tiles.Tile]]
+    can_kan(self, tile: Optional[pyriichi.tiles.Tile] = None) -> List[pyriichi.hand.Meld]
+    can_pon(self, tile: pyriichi.tiles.Tile) -> bool
+    chi(self, tile: pyriichi.tiles.Tile, sequence: List[pyriichi.tiles.Tile], called_from: Optional[int] = None) -> pyriichi.hand.Meld
+    discard(self, tile: pyriichi.tiles.Tile) -> bool
+    discards(?)
+    get_machi_tiles(self) -> List[pyriichi.tiles.Tile]
+    get_winning_combinations(self, winning_tile: pyriichi.tiles.Tile, is_tsumo: bool = False) -> List[List[pyriichi.hand.Combination]]
+    is_concealed(?)
+    is_riichi(?)
+    is_tenpai(self) -> bool
+    is_winning_hand(self, winning_tile: pyriichi.tiles.Tile, is_tsumo: bool = False) -> bool
+    kan(self, tile: Optional[pyriichi.tiles.Tile], called_from: Optional[int] = None) -> pyriichi.hand.Meld
+    last_drawn_tile(?)
+    melds(?)
+    pon(self, tile: pyriichi.tiles.Tile, called_from: Optional[int] = None) -> pyriichi.hand.Meld
+    remove_last_discard(self, tile: pyriichi.tiles.Tile) -> None
+    reset_last_drawn_tile(self) -> None
+    riichi_discard_index(?)
+    set_riichi(self, is_riichi: bool = True, turn: Optional[int] = None) -> None
+    tenpai_discards(?)
+    tiles(?)
+    total_tile_count(self) -> int
+==================================================================
+Meld  (type)  mod=pyriichi.hand
+  __init__: (self, meld_type: pyriichi.hand.MeldType, tiles: List[pyriichi.tiles.Tile], called_tile: Optional[pyriichi.tiles.Tile] = None, called_from: Optional[int] = None)
+  members:
+    called_from(?)
+    called_tile(?)
+    is_concealed(self) -> bool
+    is_open(self) -> bool
+    tiles(?)
+    type(?)
+==================================================================
+MeldType  (EnumType)  mod=pyriichi.hand
+  __init__: (self, *args, **kwds)
+  members:
+    CHI_MELD(?)
+    CLOSED_KAN(?)
+    OPEN_KAN(?)
+    PON_MELD(?)
+==================================================================
+Suit  (EnumType)  mod=pyriichi.tiles
+  __init__: (self, *args, **kwds)
+  members:
+    HONORS(?)
+    MANZU(?)
+    PINZU(?)
+    SOUZU(?)
+==================================================================
+Wind  (EnumType)  mod=pyriichi.game_state
+  __init__: (self, *args, **kwds)
+  members:
+    EAST(?)
+    NORTH(?)
+    SOUTH(?)
+    WEST(?)
+==================================================================
+GameState  (type)  mod=pyriichi.game_state
+  __init__: (self, initial_scores: Optional[List[int]] = None, num_players: int = 4, ruleset: Optional[pyriichi.rules_config.RulesetConfig] = None)
+  members:
+    add_honba(self, count: int = 1) -> None
+    add_riichi_stick(self) -> None
+    clear_riichi_sticks(self) -> None
+    dealer(?)
+    honba(?)
+    next_dealer(self, dealer_won: bool) -> None
+    next_round(self) -> bool
+    reset_honba(self) -> None
+    riichi_sticks(?)
+    round_number(?)
+    round_wind(?)
+    ruleset(?)
+    scores(?)
+    seat_winds(?)
+    set_dealer(self, dealer: int) -> None
+    set_round(self, round_wind: pyriichi.game_state.Wind, round_number: int) -> None
+    transfer_points(self, from_player: int, to_player: int, points: int) -> None
+    update_score(self, player: int, points: int) -> None
+==================================================================
+GamePhase  (EnumType)  mod=pyriichi.rules
+  __init__: (self, *args, **kwds)
+  members:
+    DEALING(?)
+    ENDED(?)
+    INIT(?)
+    PLAYING(?)
+    RYUUKYOKU(?)
+    WINNING(?)
+==================================================================
+GameAction  (EnumType)  mod=pyriichi.rules
+  __init__: (self, *args, **kwds)
+  members:
+    CHI(?)
+    DECLARE_ANKAN(?)
+    DECLARE_KYUUSHU_KYUUHAI(?)
+    DECLARE_RIICHI(?)
+    DISCARD(?)
+    DRAW(?)
+    KAN(?)
+    PASS(?)
+    PON(?)
+    RON(?)
+    TSUMO(?)
+==================================================================
+RuleEngine  (type)  mod=pyriichi.rules
+  __init__: (self, num_players: int = 4)
+  members:
+    apply_win_score(self, win_result: pyriichi.rules.WinResult) -> None
+    check_furiten_discards(self, player: int) -> bool
+    check_furiten_riichi(self, player: int) -> bool
+    check_furiten_temp(self, player: int) -> bool
+    check_multiple_ron(self, discarded_tile: pyriichi.tiles.Tile, discarder: int) -> List[int]
+    check_ryuukyoku(self) -> Optional[pyriichi.rules.RyuukyokuType]
+    check_win(self, player: int, winning_tile: pyriichi.tiles.Tile, is_chankan: bool = False, is_rinshan: bool = False) -> Optional[pyriichi.rules.WinResult]
+    deal(self) -> Dict[int, List[pyriichi.tiles.Tile]]
+    end_round(self, winners: Optional[List[int]] = None) -> None
+    execute_action(self, player: int, action: pyriichi.rules.GameAction, tile: Optional[pyriichi.tiles.Tile] = None, **kwargs) -> pyriichi.rules.ActionResult
+    game_state(?)
+    get_available_actions(self, player: int) -> List[pyriichi.rules.GameAction]
+    get_available_chi_sequences(self, player: int) -> List[List[pyriichi.tiles.Tile]]
+    get_current_player(self) -> int
+    get_discards(self, player: int) -> List[pyriichi.tiles.Tile]
+    get_game_state(self) -> pyriichi.game_state.GameState
+    get_hand(self, player: int) -> pyriichi.hand.Hand
+    get_last_discard(self) -> Optional[pyriichi.tiles.Tile]
+    get_last_discard_player(self) -> Optional[int]
+    get_num_players(self) -> int
+    get_phase(self) -> pyriichi.rules.GamePhase
+    get_revealed_dora_indicators(self) -> List[pyriichi.tiles.Tile]
+    get_revealed_dora_tiles(self) -> List[pyriichi.tiles.Tile]
+    get_tenpai_hint_after_discard(self, player: int, discard_tile: pyriichi.tiles.Tile) -> Optional[pyriichi.rules.TenpaiHint]
+    get_wall_remaining(self) -> Optional[int]
+    handle_ryuukyoku(self) -> pyriichi.rules.RyuukyokuResult
+    is_furiten(self, player: int) -> bool
+    is_revealed_dora_tile(self, tile: pyriichi.tiles.Tile) -> bool
+    start_game(self) -> None
+    start_round(self) -> None
+    tileset(?)
+    waiting_for_actions(?)
+==================================================================
+RulesetConfig  (type)  mod=pyriichi.rules_config
+  __init__: (self, renhou_policy: pyriichi.rules_config.RenhouPolicy = <RenhouPolicy.TWO_HAN: 'two_han'>, pinfu_require_ryanmen: bool = True, ippatsu_interrupt_on_meld_or_kan: bool = True, open_tanyao_enabled: bool = True, abortive_draw_dealer_continues: bool = True, chanta_enabled: bool = True, chanta_open_han: int = 1, chanta_closed_han: int = 2, junchan_open_han: int = 2, junchan_closed_han: int = 3, suuankou_tanki_double: bool = True, kokushi_musou_juusanmen_double: bool = True, pure_chuuren_poutou_double: bool = True, kiriage_mangan: bool = False, tobi_enabled: bool = True, west_round_extension: bool = True, return_score: int = 30000, agari_yame: bool = True, chombo_penalty_enabled: bool = True, riichi_min_remaining_tiles: int = 4, head_bump_only: bool = True, allow_double_ron: bool = False, allow_triple_ron: bool = False) -> None
+  members:
+    abortive_draw_dealer_continues(?)
+    agari_yame(?)
+    allow_double_ron(?)
+    allow_triple_ron(?)
+    chanta_closed_han(?)
+    chanta_enabled(?)
+    chanta_open_han(?)
+    chombo_penalty_enabled(?)
+    head_bump_only(?)
+    ippatsu_interrupt_on_meld_or_kan(?)
+    junchan_closed_han(?)
+    junchan_open_han(?)
+    kiriage_mangan(?)
+    kokushi_musou_juusanmen_double(?)
+    open_tanyao_enabled(?)
+    pinfu_require_ryanmen(?)
+    pure_chuuren_poutou_double(?)
+    renhou_policy(?)
+    return_score(?)
+    riichi_min_remaining_tiles(?)
+    standard() -> 'RulesetConfig'
+    suuankou_tanki_double(?)
+    tobi_enabled(?)
+    west_round_extension(?)
+==================================================================
+ScoreCalculator  (type)  mod=pyriichi.scoring
+  __init__: (self, /, *args, **kwargs)
+  members:
+    calculate(self, hand: pyriichi.hand.Hand, winning_tile: pyriichi.tiles.Tile, winning_combination: List, yaku_results: List[pyriichi.yaku.YakuResult], dora_count: int, game_state: pyriichi.game_state.GameState, is_tsumo: bool, player_position: int = 0, pao_player: Optional[int] = None, payment_to: Optional[int] = None, payment_from: Optional[int] = None) -> pyriichi.scoring.ScoreResult
+    calculate_fu(self, hand: pyriichi.hand.Hand, winning_tile: pyriichi.tiles.Tile, winning_combination: List, yaku_results: List[pyriichi.yaku.YakuResult], game_state: pyriichi.game_state.GameState, is_tsumo: bool, player_position: int = 0) -> int
+    calculate_han(self, yaku_results: List[pyriichi.yaku.YakuResult], dora_count: int) -> int
+==================================================================
+ScoreResult  (type)  mod=pyriichi.scoring
+  __init__: (self, han: int, fu: int, base_points: int, total_points: int, payment_from: int, payment_to: int, is_yakuman: bool, yakuman_count: int, is_tsumo: bool = False, dealer_payment: int = 0, non_dealer_payment: int = 0, honba_bonus: int = 0, riichi_sticks_bonus: int = 0, kiriage_mangan_enabled: bool = False, pao_player: Optional[int] = None, pao_payment: int = 0) -> None
+  members:
+    calculate_payments(self, game_state: pyriichi.game_state.GameState) -> None
+    dealer_payment(?)
+    honba_bonus(?)
+    is_tsumo(?)
+    kiriage_mangan_enabled(?)
+    non_dealer_payment(?)
+    pao_payment(?)
+    pao_player(?)
+    riichi_sticks_bonus(?)
+==================================================================
+WinResult  (type)  mod=pyriichi.rules
+  __init__: (self, win: bool, player: int, yaku: List[pyriichi.yaku.YakuResult], han: int, fu: int, points: int, score_result: pyriichi.scoring.ScoreResult, chankan: Optional[bool] = None, rinshan: Optional[bool] = None) -> None
+  members:
+    chankan(?)
+    rinshan(?)
+==================================================================
+YakuChecker  (type)  mod=pyriichi.yaku
+  __init__: (self, /, *args, **kwargs)
+  members:
+    check_all(self, hand: pyriichi.hand.Hand, winning_tile: pyriichi.tiles.Tile, winning_combination: List[pyriichi.hand.Combination], game_state: pyriichi.game_state.GameState, is_tsumo: bool = False, is_ippatsu: bool = False, is_first_turn: bool = False, is_last_tile: bool = False, player_position: int = 0, is_rinshan: bool = False, is_chankan: bool = False) -> List[pyriichi.yaku.YakuResult]
+    check_chankan(self, hand: pyriichi.hand.Hand, is_chankan: bool = False) -> Optional[pyriichi.yaku.YakuResult]
+    check_chanta(self, hand: pyriichi.hand.Hand, winning_combination: List, game_state: Optional[pyriichi.game_state.GameState] = None) -> Optional[pyriichi.yaku.YakuResult]
+    check_chihou(self, hand: pyriichi.hand.Hand, is_tsumo: bool, is_first_turn: bool, player_position: int, game_state: pyriichi.game_state.GameState) -> Optional[pyriichi.yaku.YakuResult]
+    check_chiitoitsu(self, hand: pyriichi.hand.Hand, winning_tile: Optional[pyriichi.tiles.Tile] = None) -> Optional[pyriichi.yaku.YakuResult]
+    check_chinitsu(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination]) -> Optional[pyriichi.yaku.YakuResult]
+    check_chinroutou(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_chuuren_poutou(self, hand: pyriichi.hand.Hand, winning_tile: pyriichi.tiles.Tile, game_state: Optional[pyriichi.game_state.GameState] = None) -> Optional[pyriichi.yaku.YakuResult]
+    check_daisangen(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_daisuushi(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_haitei_houtei(self, hand: pyriichi.hand.Hand, is_tsumo: bool, is_last_tile: bool) -> Optional[pyriichi.yaku.YakuResult]
+    check_honitsu(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination]) -> Optional[pyriichi.yaku.YakuResult]
+    check_honroutou(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_iipeikou(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination]) -> Optional[pyriichi.yaku.YakuResult]
+    check_ittsu(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination]) -> Optional[pyriichi.yaku.YakuResult]
+    check_junchan(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination], game_state: Optional[pyriichi.game_state.GameState] = None) -> Optional[pyriichi.yaku.YakuResult]
+    check_kokushi_musou(self, hand: pyriichi.hand.Hand, winning_tile: Optional[pyriichi.tiles.Tile] = None, game_state: Optional[pyriichi.game_state.GameState] = None) -> Optional[pyriichi.yaku.YakuResult]
+    check_menzen_tsumo(self, hand: pyriichi.hand.Hand, game_state: pyriichi.game_state.GameState, is_tsumo: bool = False) -> Optional[pyriichi.yaku.YakuResult]
+    check_pinfu(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination], game_state: Optional[pyriichi.game_state.GameState] = None, winning_tile: Optional[pyriichi.tiles.Tile] = None, player_position: int = 0) -> Optional[pyriichi.yaku.YakuResult]
+    check_renhou(self, hand: pyriichi.hand.Hand, is_tsumo: bool, is_first_turn: bool, player_position: int, game_state: pyriichi.game_state.GameState) -> Optional[pyriichi.yaku.YakuResult]
+    check_riichi(self, hand: pyriichi.hand.Hand, game_state: pyriichi.game_state.GameState, is_ippatsu: Optional[bool] = None, is_double_riichi: bool = False) -> List[pyriichi.yaku.YakuResult]
+    check_rinshan(self, hand: pyriichi.hand.Hand, is_rinshan: bool) -> Optional[pyriichi.yaku.YakuResult]
+    check_ryanpeikou(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_ryuuiisou(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_sanankou(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination], winning_tile: Optional[pyriichi.tiles.Tile] = None, is_tsumo: bool = False) -> Optional[pyriichi.yaku.YakuResult]
+    check_sankantsu(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination]) -> Optional[pyriichi.yaku.YakuResult]
+    check_sanshoku_doujun(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination]) -> Optional[pyriichi.yaku.YakuResult]
+    check_sanshoku_doukou(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_shousangen(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_shousuushi(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_suuankou(self, hand: pyriichi.hand.Hand, winning_combination: List, winning_tile: Optional[pyriichi.tiles.Tile] = None, game_state: Optional[pyriichi.game_state.GameState] = None, is_tsumo: bool = False) -> Optional[pyriichi.yaku.YakuResult]
+    check_suukantsu(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_tanyao(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination], game_state: Optional[pyriichi.game_state.GameState] = None) -> Optional[pyriichi.yaku.YakuResult]
+    check_tenhou(self, hand: pyriichi.hand.Hand, is_tsumo: bool, is_first_turn: bool, player_position: int, game_state: pyriichi.game_state.GameState) -> Optional[pyriichi.yaku.YakuResult]
+    check_toitoi(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination]) -> Optional[pyriichi.yaku.YakuResult]
+    check_tsuuiisou(self, hand: pyriichi.hand.Hand, winning_combination: List) -> Optional[pyriichi.yaku.YakuResult]
+    check_yakuhai(self, hand: pyriichi.hand.Hand, winning_combination: List[pyriichi.hand.Combination], game_state: pyriichi.game_state.GameState, player_position: int = 0) -> List[pyriichi.yaku.YakuResult]
+==================================================================
+YakuResult  (type)  mod=pyriichi.yaku
+  __init__: (self, yaku: pyriichi.yaku.Yaku, han: int, is_yakuman: bool) -> None
+==================================================================
+RyuukyokuType  (EnumType)  mod=pyriichi.rules
+  __init__: (self, *args, **kwds)
+  members:
+    EXHAUSTIVE_DRAW(?)
+    KYUUSHU_KYUUHAI(?)
+    SANCHA_RON(?)
+    SUUCHA_RIICHI(?)
+    SUUFON_RENDA(?)
+    SUUKAN_SANRA(?)
+==================================================================
+RyuukyokuResult  (type)  mod=pyriichi.rules
+  __init__: (self, ryuukyoku: bool, ryuukyoku_type: Optional[pyriichi.rules.RyuukyokuType] = None, nagashi_mangan_players: List[int] = <factory>, kyuushu_kyuuhai_player: Optional[int] = None) -> None
+  members:
+    kyuushu_kyuuhai_player(?)
+    ryuukyoku_type(?)
+==================================================================
+ActionResult  (type)  mod=pyriichi.rules
+  __init__: (self, success: bool = True, phase: Optional[pyriichi.rules.GamePhase] = None, drawn_tile: Optional[pyriichi.tiles.Tile] = None, is_last_tile: Optional[bool] = None, ryuukyoku: Optional[pyriichi.rules.RyuukyokuResult] = None, discarded: Optional[bool] = None, riichi: Optional[bool] = None, chankan: Optional[bool] = None, winners: List[int] = <factory>, rinshan_tile: Optional[pyriichi.tiles.Tile] = None, kan: Optional[bool] = None, closed_kan: Optional[bool] = None, rinshan_win: Optional[pyriichi.rules.WinResult] = None, win_results: Dict[int, pyriichi.rules.WinResult] = <factory>, meld: Optional[pyriichi.hand.Meld] = None, called_action: Optional[pyriichi.rules.GameAction] = None, called_tile: Optional[pyriichi.tiles.Tile] = None, waiting_for: Dict[int, List[pyriichi.rules.GameAction]] = <factory>, chombo: Optional[bool] = None, chombo_player: Optional[int] = None) -> None
+  members:
+    called_action(?)
+    called_tile(?)
+    chankan(?)
+    chombo(?)
+    chombo_player(?)
+    closed_kan(?)
+    discarded(?)
+    drawn_tile(?)
+    is_last_tile(?)
+    kan(?)
+    meld(?)
+    phase(?)
+    riichi(?)
+    rinshan_tile(?)
+    rinshan_win(?)
+    ryuukyoku(?)
+    success(?)
+==================================================================
+TileSet  (type)  mod=pyriichi.tiles
+  __init__: (self, tiles: Optional[List[pyriichi.tiles.Tile]] = None)
+  members:
+    deal(self, num_players: int = 4, dealer: int = 0) -> List[List[pyriichi.tiles.Tile]]
+    draw(self) -> Optional[pyriichi.tiles.Tile]
+    draw_rinshan(self) -> Optional[pyriichi.tiles.Tile]
+    get_dora(self, indicator: pyriichi.tiles.Tile) -> pyriichi.tiles.Tile
+    get_dora_indicators(self, count: Optional[int] = None) -> List[pyriichi.tiles.Tile]
+    get_ura_dora_indicators(self, count: Optional[int] = None) -> List[pyriichi.tiles.Tile]
+    is_exhausted(self) -> bool
+    remaining(?)
+    shuffle(self) -> None
+    wall_remaining(?)
+
+=== enum values ===
+-- Wind --
+   EAST = east
+   SOUTH = south
+   WEST = west
+   NORTH = north
+-- Suit --
+   MANZU = manzu
+   PINZU = pinzu
+   SOUZU = souzu
+   HONORS = honors
+-- MeldType --
+   CHI_MELD = chi_meld
+   PON_MELD = pon_meld
+   OPEN_KAN = open_kan
+   CLOSED_KAN = closed_kan
+-- GamePhase --
+   INIT = init
+   DEALING = dealing
+   PLAYING = playing
+   WINNING = winning
+   RYUUKYOKU = ryuukyoku
+   ENDED = ended
+-- GameAction --
+   DRAW = draw
+   DISCARD = discard
+   CHI = chi
+   PON = pon
+   KAN = kan
+   DECLARE_ANKAN = declare_ankan
+   DECLARE_RIICHI = declare_riichi
+   TSUMO = tsumo
+   RON = ron
+   DECLARE_KYUUSHU_KYUUHAI = declare_kyuushu_kyuuhai
+   PASS = pass
+-- Yaku --
+   RIICHI = riichi
+   DOUBLE_RIICHI = double_riichi
+   IPPATSU = ippatsu
+   MENZEN_TSUMO = menzen_tsumo
+   TANYAO = tanyao
+   PINFU = pinfu
+   IIPEIKOU = iipeikou
+   RYANPEIKOU = ryanpeikou
+   TOITOI = toitoi
+   SANANKOU = sanankou
+   SANKANTSU = sankantsu
+   SANSHOKU_DOUJUN = sanshoku_doujun
+   SANSHOKU_DOUKOU = sanshoku_doukou
+   ITTSU = ittsu
+   HONITSU = honitsu
+   CHINITSU = chinitsu
+   JUNCHAN = junchan
+   CHANTA = chanta
+   HONROUTOU = honroutou
+   SHOUSANGEN = shousangen
+   DAISANGEN = daisangen
+   SUUANKOU = suuankou
+   SUUANKOU_TANKI = suuankou_tanki
+   SUUKANTSU = suukantsu
+   SHOUSUUSHI = shousuushi
+   DAISUUSHI = daisuushi
+   CHINROUTOU = chinroutou
+   TSUUIISOU = tsuuiisou
+   RYUUIISOU = ryuuiisou
+   CHUUREN_POUTOU = chuuren_poutou
+   PURE_CHUUREN_POUTOU = pure_chuuren_poutou
+   KOKUSHI_MUSOU = kokushi_musou
+   KOKUSHI_MUSOU_JUUSANMEN = kokushi_musou_juusanmen
+   TENHOU = tenhou
+   CHIHOU = chihou
+   RENHOU = renhou
+   HAITEI = haitei
+   HOUTEI = houtei
+   RINSHAN = rinshan
+   CHANKAN = chankan
+   CHIITOITSU = chiitoitsu
+   HAKU = haku
+   HATSU = hatsu
+   CHUN = chun
+   ROUND_WIND_EAST = round_wind_east
+   ROUND_WIND_SOUTH = round_wind_south
+   ROUND_WIND_WEST = round_wind_west
+   ROUND_WIND_NORTH = round_wind_north
+   SEAT_WIND_EAST = seat_wind_east
+   SEAT_WIND_SOUTH = seat_wind_south
+   SEAT_WIND_WEST = seat_wind_west
+   SEAT_WIND_NORTH = seat_wind_north
+-- RyuukyokuType --
+   SUUFON_RENDA = suufon_renda
+   SANCHA_RON = sancha_ron
+   SUUKAN_SANRA = suukan_sanra
+   EXHAUSTIVE_DRAW = exhaustive_draw
+   SUUCHA_RIICHI = suucha_riichi
+   KYUUSHU_KYUUHAI = kyuushu_kyuuhai

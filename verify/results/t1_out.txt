@@ -1,0 +1,159 @@
+==========================================================================
+候选库 1: mahjong 2.3.0  （方案 B 的算番组件）
+==========================================================================
+
+--- B01 基准（555 三色同顺 + 赤宝牌）---
+
+[荣和 發]
+  yaku=['Riichi', 'Yakuhai (hatsu)', 'Sanshoku Doujun', 'Aka Dora']
+  han=7 fu=40 cost={'main': 12000, 'additional': 0, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 12000, 'yaku_level': 'haneman'}
+  [FAIL] 荣和 發 含 sanshoku: got=False expect=True 
+  [FAIL] 荣和 發 含 hatsu: got=False expect=True 
+  [FAIL] 荣和 發 含 riichi: got=False expect=True 
+  [FAIL] 荣和 發 含 dora: got=False expect=True 
+
+[荣和 2p]
+  yaku=['Riichi', 'Sanshoku Doujun', 'Aka Dora']
+  han=6 fu=40 cost={'main': 12000, 'additional': 0, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 12000, 'yaku_level': 'haneman'}
+  [FAIL] 荣和 2p 含 sanshoku: got=False expect=True 
+  [FAIL] 荣和 2p 含 riichi: got=False expect=True 
+  [FAIL] 荣和 2p 含 dora: got=False expect=True 
+
+[自摸 發]
+  yaku=['Menzen Tsumo', 'Riichi', 'Yakuhai (hatsu)', 'Sanshoku Doujun', 'Aka Dora']
+  han=8 fu=30 cost={'main': 8000, 'additional': 4000, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 16000, 'yaku_level': 'baiman'}
+  [FAIL] 自摸 發 含 sanshoku: got=False expect=True 
+  [FAIL] 自摸 發 含 hatsu: got=False expect=True 
+  [FAIL] 自摸 發 含 riichi: got=False expect=True 
+  [FAIL] 自摸 發 含 tsumo: got=False expect=True 
+  [FAIL] 自摸 發 含 dora: got=False expect=True 
+
+[自摸 2p]
+  yaku=['Menzen Tsumo', 'Riichi', 'Sanshoku Doujun', 'Aka Dora']
+  han=7 fu=30 cost={'main': 6000, 'additional': 3000, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 12000, 'yaku_level': 'haneman'}
+  [FAIL] 自摸 2p 含 sanshoku: got=False expect=True 
+  [FAIL] 自摸 2p 含 riichi: got=False expect=True 
+  [FAIL] 自摸 2p 含 tsumo: got=False expect=True 
+  [FAIL] 自摸 2p 含 dora: got=False expect=True 
+
+--- 役种覆盖 ---
+
+[平和]
+  yaku=['Riichi', 'Pinfu', 'Tanyao']
+  han=3 fu=30 cost={'main': 3900, 'additional': 0, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 3900, 'yaku_level': ''}
+  [FAIL] 平和 含 pinfu: got=False expect=True 
+
+[断幺九(门清)]
+  yaku=['Riichi', 'Pinfu', 'Tanyao']
+  han=3 fu=30 cost={'main': 3900, 'additional': 0, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 3900, 'yaku_level': ''}
+  [FAIL] 断幺九(门清) 含 tanyao: got=False expect=True 
+
+[七对子]
+  yaku=['Riichi', 'Chiitoitsu']
+  han=3 fu=25 cost={'main': 3200, 'additional': 0, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 3200, 'yaku_level': ''}
+  [FAIL] 七对子 含 chiitoitsu: got=False expect=True 
+
+[国士无双]
+  ERROR: hand_not_winning
+
+[混一色+役牌中]
+  yaku=['Riichi', 'Yakuhai (chun)', 'Honitsu']
+  han=5 fu=50 cost={'main': 8000, 'additional': 0, 'main_bonus': 0, 'additional_bonus': 0, 'kyoutaku_bonus': 0, 'total': 8000, 'yaku_level': 'mangan'}
+  [FAIL] 混一色+役牌中 含 chun: got=False expect=True 
+  [FAIL] 混一色+役牌中 含 honitsu: got=False expect=True 
+
+--- 性能 ---
+  3000 次算番: 0.095s  (0.032 ms/次)
+  -> 32 us/次
+  5000 次向听: 0.034s (0.0068 ms/次)
+
+
+==========================================================================
+候选库 2: pyriichi 0.1.1  （方案 A 的全能组件）
+==========================================================================
+
+--- B01 基准 ---
+
+[荣和 發]
+  yaku=['RIICHI', 'HATSU', 'SANSHOKU_DOUJUN']
+  han=5 fu=40 total=8000 dealer=0 nondealer=0 combos=24
+  [PASS] 荣和 發 含 RIICHI: got=True expect=True 
+  [PASS] 荣和 發 含 SANSHOKU_DOUJUN: got=True expect=True 
+  [PASS] 荣和 發 含 HATSU: got=True expect=True 
+  [PASS] 荣和發 点数: got=8000 expect=8000 
+
+[荣和 2p]
+  yaku=['RIICHI', 'SANSHOKU_DOUJUN']
+  han=4 fu=40 total=8000 dealer=0 nondealer=0 combos=24
+  [PASS] 荣和 2p 含 RIICHI: got=True expect=True 
+  [PASS] 荣和 2p 含 SANSHOKU_DOUJUN: got=True expect=True 
+  [PASS] 荣和2p 点数: got=8000 expect=8000 
+  [PASS] 荣和2p 符: got=40 expect=40 
+
+[自摸 發]
+  yaku=['RIICHI', 'MENZEN_TSUMO', 'HATSU', 'SANSHOKU_DOUJUN']
+  han=6 fu=30 total=12000 dealer=6000 nondealer=3000 combos=24
+  [PASS] 自摸 發 含 RIICHI: got=True expect=True 
+  [PASS] 自摸 發 含 SANSHOKU_DOUJUN: got=True expect=True 
+  [PASS] 自摸 發 含 HATSU: got=True expect=True 
+  [PASS] 自摸 發 含 MENZEN_TSUMO: got=True expect=True 
+  [PASS] 自摸發 番: got=6 expect=6 
+  [PASS] 自摸發 total: got=12000 expect=12000 
+
+[自摸 2p]
+  yaku=['RIICHI', 'MENZEN_TSUMO', 'SANSHOKU_DOUJUN']
+  han=5 fu=30 total=8000 dealer=4000 nondealer=2000 combos=24
+  [PASS] 自摸 2p 含 RIICHI: got=True expect=True 
+  [PASS] 自摸 2p 含 SANSHOKU_DOUJUN: got=True expect=True 
+  [PASS] 自摸 2p 含 MENZEN_TSUMO: got=True expect=True 
+  [PASS] 自摸2p 番: got=5 expect=5 
+
+--- 役种覆盖 ---
+
+[平和]
+  ERROR: no winning combination
+
+[断幺九]
+  ERROR: no winning combination
+
+[七对子]
+  ERROR: no winning combination
+
+[国士无双]
+  ERROR: no winning combination
+
+--- 性能 ---
+  1000 次役判定: 0.163s (0.163 ms/次)
+  1000 次算点: 0.010s (0.010 ms/次)
+  1000 次和牌分解: 2.654s (2.654 ms/次)
+
+
+==========================================================================
+汇总
+==========================================================================
+通过 18/43
+  FAIL: 荣和 發 含 sanshoku got=False expect=True
+  FAIL: 荣和 發 含 hatsu got=False expect=True
+  FAIL: 荣和 發 含 riichi got=False expect=True
+  FAIL: 荣和 發 含 dora got=False expect=True
+  FAIL: 荣和 2p 含 sanshoku got=False expect=True
+  FAIL: 荣和 2p 含 riichi got=False expect=True
+  FAIL: 荣和 2p 含 dora got=False expect=True
+  FAIL: 自摸 發 含 sanshoku got=False expect=True
+  FAIL: 自摸 發 含 hatsu got=False expect=True
+  FAIL: 自摸 發 含 riichi got=False expect=True
+  FAIL: 自摸 發 含 tsumo got=False expect=True
+  FAIL: 自摸 發 含 dora got=False expect=True
+  FAIL: 自摸 2p 含 sanshoku got=False expect=True
+  FAIL: 自摸 2p 含 riichi got=False expect=True
+  FAIL: 自摸 2p 含 tsumo got=False expect=True
+  FAIL: 自摸 2p 含 dora got=False expect=True
+  FAIL: 平和 含 pinfu got=False expect=True
+  FAIL: 断幺九(门清) 含 tanyao got=False expect=True
+  FAIL: 七对子 含 chiitoitsu got=False expect=True
+  FAIL: 混一色+役牌中 含 chun got=False expect=True
+  FAIL: 混一色+役牌中 含 honitsu got=False expect=True
+  FAIL: 平和 got=no winning combination expect=ok
+  FAIL: 断幺九 got=no winning combination expect=ok
+  FAIL: 七对子 got=no winning combination expect=ok
+  FAIL: 国士无双 got=no winning combination expect=ok

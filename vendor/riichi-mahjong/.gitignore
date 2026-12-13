@@ -1,0 +1,33 @@
+# Rust build output
+/target/
+**/target/
+/tables.sqlite3*
+/platform.sqlite3*
+
+# Local environments and generated tooling state
+/.venv/
+/.mimocode/
+/.agents/
+/.codex/
+__pycache__/
+*.pyc
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Agent
+.mimocode/
+
+# 规则审计参考仓库（Mortal 克隆，仅本地使用）
+mortal-ref/

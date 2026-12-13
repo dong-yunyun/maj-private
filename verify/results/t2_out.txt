@@ -1,0 +1,92 @@
+========================================================================
+mahjong 2.3.0 —— B01（修正赤宝牌副本）
+========================================================================
+
+136 索引规则：kind34*4 + copy。
+赤宝牌 = 该种牌 copy 0（5m=16, 5p=52, 5s=88）。
+普通五 = copy 1（5m=17, 5p=53, 5s=89）。
+
+
+[荣和 發]
+  yaku=['Riichi', 'Yakuhai (hatsu)', 'Sanshoku Doujun', 'Aka Dora']
+  han=5 fu=40 total=8000 level=mangan
+  [PASS] 荣和 發.han: got=5 expect=5
+  [PASS] 荣和 發.total: got=8000 expect=8000
+  [PASS] 荣和 發.含三色: got=True expect=True
+  [PASS] 荣和 發.含赤宝/宝牌: got=True expect=True
+  [PASS] 荣和發.含役牌發: got=True expect=True
+
+[荣和 2p]
+  yaku=['Riichi', 'Sanshoku Doujun', 'Aka Dora']
+  han=4 fu=40 total=8000 level=mangan
+  [PASS] 荣和 2p.han: got=4 expect=4
+  [PASS] 荣和 2p.total: got=8000 expect=8000
+  [PASS] 荣和 2p.含三色: got=True expect=True
+  [PASS] 荣和 2p.含赤宝/宝牌: got=True expect=True
+
+[自摸 發]
+  yaku=['Menzen Tsumo', 'Riichi', 'Yakuhai (hatsu)', 'Sanshoku Doujun', 'Aka Dora']
+  han=6 fu=30 total=12000 level=haneman
+  [PASS] 自摸 發.han: got=6 expect=6
+  [PASS] 自摸 發.total: got=12000 expect=12000
+  [PASS] 自摸 發.含三色: got=True expect=True
+  [PASS] 自摸 發.含赤宝/宝牌: got=True expect=True
+
+[自摸 2p]
+  yaku=['Menzen Tsumo', 'Riichi', 'Sanshoku Doujun', 'Aka Dora']
+  han=5 fu=30 total=8000 level=mangan
+  [PASS] 自摸 2p.han: got=5 expect=5
+  [PASS] 自摸 2p.total: got=8000 expect=8000
+  [PASS] 自摸 2p.含三色: got=True expect=True
+  [PASS] 自摸 2p.含赤宝/宝牌: got=True expect=True
+
+[国士无双（修正数据）]
+  ERROR: hand_not_winning
+
+[大三元]
+  yaku=['Daisangen'] han=13
+  [PASS] 大三元识别: got=True expect=True
+
+
+========================================================================
+pyriichi 0.1.1 —— 役种覆盖（修正 13/14 张）
+========================================================================
+
+[平和]
+  yaku=['RIICHI', 'TANYAO', 'PINFU']
+  han=3 fu=30 total=3900 combos=24
+  [PASS] 平和 含 PINFU: got=True expect=True
+  [PASS] 平和 含 TANYAO: got=True expect=True
+
+[断幺九(无立直)]
+  yaku=['TANYAO', 'PINFU']
+  han=2 fu=30 total=2000 combos=24
+  [PASS] 断幺九(无立直) 含 TANYAO: got=True expect=True
+  [PASS] 断幺九(无立直) 含 PINFU: got=True expect=True
+
+[七对子]
+  ERROR: no combos
+
+[国士无双]
+  ERROR: no combos
+
+[大三元]
+  yaku=['DAISANGEN']
+  han=13 fu=50 total=32000 combos=24
+  [PASS] 大三元 含 DAISANGEN: got=True expect=True
+
+[混一色+中]
+  yaku=['RIICHI', 'CHUN', 'HONITSU']
+  han=5 fu=50 total=8000 combos=24
+  [PASS] 混一色+中 含 HONITSU: got=True expect=True
+  [PASS] 混一色+中 含 CHUN: got=True expect=True
+
+[特殊役标记能力]
+  check_all 支持参数: is_rinshan / is_chankan（见签名）
+
+
+========================================================================
+通过 25/28
+  FAIL 国士无双: got=hand_not_winning expect=ok
+  FAIL 七对子: got=no combos expect=ok
+  FAIL 国士无双: got=no combos expect=ok
