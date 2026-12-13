@@ -8,8 +8,8 @@
 - 规模：43 FP / 68 TP，REQ 覆盖率 43/43
 - 关联：`feasibility.md` §4 的 5 项未实测已转为本设计的 5 条设计假设（§1.4）
 - 范围外承接：见 §12（逐条声明澄清件 §4 的 21 项与 §10.1 各角度不做项）
-- 真人裁决：**ESC-001**（恢复每步全量校验 I1~I6，不降频、不改 REQ-105 措辞）、**ESC-002**（移除自行新增的「真人断线自动摸切」规则）——均已落入本文件（§1.5、§5.1、§5.2.1、§6.1、§6.2、§11）
-- 版本：v4（第 3 轮评审闭环版：F-026 闭环——REQ-105 每步校验落到 Rust 的 `engine-bridge/src/invariants.rs`，MOD-09 收窄为 REQ-803 再校验；v3 为第 2 轮闭环版）
+- 真人裁决：**ESC-001**（恢复每步全量校验 I1~I6，不降频、不改 REQ-105 措辞）、**ESC-002**（移除自行新增的「真人断线自动摸切」规则）、**ESC-003**（第 4 轮第二轮批准范围：限本文件 F-027 的四处职责级修正，不动设计骨架）——均已落入本文件
+- 版本：v5（第 4 轮评审闭环版：F-027——把 `invariant{}` 的单一来源门禁由"符号目录黑名单"改为**职责级判定**，使 REQ-803 的 I1~I5 交叉校验与门禁不再互斥；v4 为第 3 轮闭环版）
 
 ---
 
@@ -27,8 +27,8 @@
 |---|---|---|---|---|
 | REQ（43 条） | 澄清件冻结的 43 条验收基线 | 无变化；本次全部新建实现 | 兼容（不变更） | 无（首次实现） |
 | FP | 不存在 | 本文件新建 FP-001~FP-043（1:1 映射 43 条 REQ）；其中 **FP-005（REQ-105）挂 MOD-01**，FP-037（REQ-803）挂 MOD-09 | 新建 | 无 |
-| MOD | 不存在 | 本文件 §3.2 首次定义 MOD-01~MOD-12（作为后续 CR 的就地扩展锚点）。**MOD-01 内含 `src/invariants.rs`，是 REQ-105 每步 I1~I6 的唯一实现；MOD-09 只承担 REQ-803 的 I1~I5 再校验与计数转发** | 新建 | 无 |
-| 接口/契约 | 不存在 | 新建：桥接帧契约（含 `invariant{}`，唯一来源=engine-bridge）、WS 帧契约、HTTP 路由（含复盘读取）、`PlayerViewV1` 字段白名单（§5.3/§7.3） | 新建 | 无 |
+| MOD | 不存在 | 本文件 §3.2 首次定义 MOD-01~MOD-12（作为后续 CR 的就地扩展锚点）。**MOD-01 内含 `src/invariants.rs`，是 REQ-105 每步 I1~I6 的唯一实现；MOD-09 只承担 REQ-803 的 I1~I5 再校验（其中 I3 为可见牌计数版）与计数转发** | 新建 | 无 |
+| 接口/契约 | 不存在 | 新建：桥接帧契约（含 `invariant{}`，**产出方唯一=engine-bridge**）、WS 帧契约、HTTP 路由（含复盘读取）、`PlayerViewV1` 字段白名单（§5.3/§7.3） | 新建 | 无 |
 | 状态 | 不存在 | 新建 4 条状态机（§5.2.1~§5.2.4）：会话生命周期 / 观战模式 / 复盘游标 / 机器座位；`Committing*` 守卫顺序固定为"status → invariant → next.kind" | 新建 | 无 |
 | 测试点 | 不存在 | 新建 TP-001~TP-068 | 新建 | 无 |
 | 澄清件 §8 偏离表 §3.2 行 | 「cargo workspace 四 crate 作废，design-p1 须重新框定」 | 由 §3.2 新目录与模块划分落地 | 取代（文档级） | 无 |
@@ -76,7 +76,7 @@
 
 1. **单一事实源在引擎侧**：判定、算番、合法动作、窗口仲裁、投影全部由 `riichi-mahjong` 承担；本设计不重写任何判定。
 2. **投影是唯一出口**：界面与服务层永远拿不到引擎内部对象，只能拿 `PlayerViewV1`/`GodViewV1` 的 JSON（§3.2 依赖方向）。
-3. **每步校验只有一个实现**：REQ-105 的 I1~I6 只在 `engine-bridge/src/invariants.rs` 实现一次（桥接与万局压测共用），Python 侧不复算、只做计数核对与日志转发（§5.3/§7.6，F-026）。
+3. **每步校验的产出只有一个来源（职责级）**：REQ-105 的每步 I1~I6 **判定与 `invariant{}` 的产出**只在 `engine-bridge/src/invariants.rs`（桥接与万局压测共用）；`rimj/**` **不产出、不覆盖、不放行** `invariant{}`，**不判断** `failed`，**不参与中止决策**。与此并行且互不冲突：Python 按 REQ-803 另做一次 **I1~I5 交叉校验**（不同信息面，结果只用于独立对照与告警，不写回 `invariant{}`），见 FP-037（§5.3/§7.6）。
 4. **窗口推进以回执为准**：每次提交后用引擎返回的 `next` 重新计算 pending，绝不缓存 pending（R16 风险的根治点，§5.1 W3 规则）。
 5. **Locked 不是错误**：`Locked` 表示"本座位回答已锁定、窗口尚未结算"，必须重回外层循环而非中断对局（§5.1）。
 6. **记录不可丢**：REQ-901 为 P0「每局 100% 产出且任意一局可完整复盘」，因此记录写失败必须**中止**，不存在"降级为不可复盘"的中间态。
@@ -104,7 +104,7 @@
 据此本设计的口径（与 REQ-105 字面一致）：
 
 1. **每次状态迁移后执行 I1~I6 全部六项**：I1 点数守恒、I2 牌数 136、I3 每种牌 ≤4、I4 手牌张数符合阶段、I5 副露结构合法、I6 无非法状态组合。**不降频、不抽样、不分级**。
-2. **实现位置唯一**：`engine-bridge/src/invariants.rs`（MOD-01）。桥接进程与万局压测程序**共用同一实现**，因此 TP-004 的计时必然包含校验开销；Python 侧不复算（§5.3）。
+2. **实现位置唯一**：`engine-bridge/src/invariants.rs`（MOD-01）。桥接进程与万局压测程序**共用同一实现**，因此 TP-004 的计时必然包含校验开销；Python 侧不产出/不复算该结果（其 REQ-803 交叉校验是独立用途，见 FP-037）。
 3. 引擎层「单局 <2ms」的计时口径**包含**上述每步全量校验的开销。
 4. **风险与处置（写入设计，不只是口头）**：每步全量校验可能使单局耗时超过 2ms。若开发阶段实测确认超支，**必须带实测数据（局数、均值、P95、I1~I6 逐项耗时）单独提请需求提出人重新裁定 Q-006**；设计阶段与开发阶段均**不得自行放宽**（不得降频、不得抽样、不得把校验移出计时口径）。Q-006 的三档门槛保持不变。
 5. 若需要修改 REQ-105 的校验频度文字，属于范围变更，必须走 `req_change`，不得由设计或开发单方决定。
@@ -123,7 +123,7 @@
 | FP-002 | B01 基准四用例回归 | REQ-101 | P0 | majsoul 预设下用固定牌山跑 B01 四用例并与期望精确比对 | 4 例番/符/点全部精确匹配（子家 8000、亲家 12000、自摸 3000/6000、2000/4000），0 偏差 |
 | FP-003 | 同种子确定性重放 | REQ-103 | P0 | 固定 `(seed, rules, actions)` 重放 100 次比对每局末状态 SHA-256 指纹 | 100 次指纹完全一致，0 次不一致 |
 | FP-004 | 引擎层万局压测 | REQ-104 | P0 | 进程内直连引擎跑 10000 局，统计失败数与均值；**计时口径包含每步 I1~I6 全量校验开销**（校验由 `engine-bridge/src/invariants.rs` 执行，与桥接同一实现） | 0 失败；单局均值 <2ms；输出局数/均值/P50/P95 与 I1~I6 逐项耗时；若超支按 §1.5 带数据提请重裁，不在设计阶段放宽 |
-| FP-005 | 每步不变量校验 I1~I6 | REQ-105 | P1 | **由 `engine-bridge/src/invariants.rs` 在每次状态迁移后执行 I1~I6 全部六项**（不降频、不抽样、不分级）；结果经桥接 `invariant{}` 上报 | ①每步校验执行次数 == 状态迁移次数（万局累计相等）；②万局 0 次断言失败；③对 I1~I6 六项各至少一例越界注入均在**当步**触发断言失败（见 TP-006）；④I1~I6 的实现符号只出现在 `engine-bridge/**`（单一实现断言） |
+| FP-005 | 每步不变量校验 I1~I6 | REQ-105 | P1 | **由 `engine-bridge/src/invariants.rs` 在每次状态迁移后执行 I1~I6 全部六项**（不降频、不抽样、不分级）；结果经桥接 `invariant{}` 上报 | ①每步校验执行次数 == 状态迁移次数（万局累计相等）；②万局 0 次断言失败；③对 I1~I6 六项各至少一例越界注入均在**当步**触发断言失败（见 TP-006）；④`test_invariant_single_source.py` 按**职责级**判定通过（`rimj/**` 不产出/不覆盖/不放行 `invariant{}`、不判断 `failed`、不参与中止决策） |
 | FP-006 | 种子牌山生成与固定牌山注入 | REQ-201 | P0 | 同 seed 生成同牌山；可注入固定牌序列复现走向；seed 写入对局元数据 | 同 seed 两次牌山逐元素相同；`from_tile_sequence` 注入后可精确复现指定局；`meta.json` 含 seed |
 | FP-007 | 窗口循环三类返回处理 | REQ-202 | P0 | `AwaitWall` 送牌山、`Choose` 按 pending 遍历、`Locked` 立即重回 `next()` | 三类返回各按 §5.1 W1~W3 规则处理；随机策略连跑 500 局 0 失败 |
 | FP-008 | 多座位同窗口全响应与仲裁 | REQ-203 | P0 | 对 `pending` 中每个 true 座位取 options 并提交；双响/三响仲裁结果与**从预设读出的取值**一致 | 双响/三响局面下两/三座位都收到窗口；仲裁结果 == 所加载预设的 `play.ron` / `play.abortive_draw.triple_ron` 语义（**不硬编码结论**，见 TP-012） |
@@ -155,7 +155,7 @@
 | FP-034 | 复盘时间轴 | REQ-704 | P1 | `◀◀ ◀ [n / N] ▶ ▶▶` 四控件 | 步进/首末跳转正确；边界按钮禁用 |
 | FP-035 | B02~B14 golden 冻结 | REQ-801 | P0 | 用 mahjong 2.3.0 复算番/符/点写入 golden 并纳入自动回归 | golden 文件生成；引擎输出与 golden 逐例相等，0 偏差 |
 | FP-036 | 抽样比对一致率 | REQ-802 | P0 | ≥200 例（立直/副露/七对/国士/流局罚符）双向比对 | 番/符/点三项一致率 100% |
-| FP-037 | 会话层不变量再校验 | REQ-803 | P1 | 会话层跑局时**用公开投影聚合量**再做一次 I1~I5 端到端校验（与 Rust 实现独立，构成交叉校验；**不承担 REQ-105 的每步 I1~I6**） | 千局 0 断言失败；校验执行次数与迁移次数一致；且仅在 `rimj.invariants` 内实现 |
+| FP-037 | 会话层不变量再校验 | REQ-803 | P1 | 会话层跑局时**用公开投影聚合量**再做一次 I1~I5 端到端校验（与 Rust 实现独立，构成交叉校验；**不承担 REQ-105 的每步 I1~I6**）。**信息面边界**：I1/I2/I4/I5 可由公开聚合量判（`scores`、`wall_remaining`、各座位 `concealed_count`、`melds_public`、`discards`、`phase`）；**只有 I3（每种牌 ≤4）需要全量牌身份，会话层只能做"可见牌计数版"**（仅统计已见于自己手牌/副露/牌河/宝牌指示的每种牌数，能发现"可见牌已超过 4"这类明显违规）；**I3 的全量版只在 `engine-bridge/src/invariants.rs`** | 千局 0 次失败（I1~I5 按上述信息面口径）；再校验执行次数与迁移次数一致；仅在 `rimj.invariants` 内实现；`test_invariant_single_source.py` 职责级断言通过；I3 判定强度差异须在日志标注 `mode=visible` |
 | FP-038 | 一致性用例可独立交付 | REQ-804 | P1 | 固定牌山+期望合法动作集、非法动作+期望错误码用例集可脱离服务端运行 | 独立命令退出码 0，接入方可直接自测 |
 | FP-039 | 会话层与链路层压测 | REQ-805 | P0 | 会话层 1000 局、链路 100 局 | 会话层 0 失败且 P95 <50ms；链路 0 失败 |
 | FP-040 | 每局记录落盘 | REQ-901 | P0 | 每局产出 JSONL 事件流 + 结算 JSON + seed + 预设名；**记录写失败即中止该局**（不降级、不允许"可玩但不可复盘"） | `data/records/<seed>/` 三件齐全；任取一局可完整复盘；写失败时会话转 `Failed`、非 0 退出、无半更新 |
@@ -182,7 +182,7 @@
 
 **作废后为什么这样框定**：栈 B 把会话/服务层交给 Python，因此原四 crate 中 `session`/`view`/`server`/`bots` 的**职责**必须在 Python 侧重新落地，而 Rust 侧只保留"最小桥接可执行"（澄清件 §8 原文）。所以新结构 = **1 个 Rust 桥接工程 + 1 个 Python 包（10 个职责子域）+ 1 个纯静态前端 + 工具/数据目录**。
 
-**REQ-105 的落点（F-026 闭环）**：每步 I1~I6 全量校验**只存在于 Rust 侧** `engine-bridge/src/invariants.rs`，桥接进程与万局压测程序共用该文件；Python 侧**不实现** I1~I6，只读取桥接上报的 `invariant{}` 做计数核对与日志转发。理由见 §5.3「`invariant{}` 唯一来源」与 §3.2 末尾的单一实现断言。
+**REQ-105 的落点（F-026 闭环，F-027 校正）**：每步 I1~I6 全量校验**只存在于 Rust 侧** `engine-bridge/src/invariants.rs`，桥接进程与万局压测程序共用该文件。Python 侧**不产出** `invariant{}`、**不判断** `failed`、**不参与中止决策**；它只读取桥接上报的 `invariant{}` 做计数核对与日志转发，另按 REQ-803 用公开投影聚合量做 **I1~I5 交叉校验**（其中 I3 是"可见牌计数版"，全量版只在 Rust；见 FP-037 与 §5.3）。
 
 ```
 D:\majiang\
@@ -205,7 +205,7 @@ D:\majiang\
 │  ├─ server\{http_static,ws_frame,ws_server,router,auth}.py  # ★ 服务层：静态 + RFC6455 + 路由（含 /replay/*）+ 鉴权
 │  ├─ bots\{random_bot,heuristic_bot,external,registry}.py   # ★ 机器座位
 │  ├─ records\{writer,reader,replay,privacy}.py    # 落盘（flush 失败即终止）/复盘读取/隐私扫描
-│  ├─ invariants\{recheck,fingerprint}.py           # REQ-803：用公开投影聚合量做 I1~I5 端到端再校验 + 指纹 + `invariant{}` 计数转发（**不含 I1~I6 实现**）
+│  ├─ invariants\{recheck,fingerprint}.py           # REQ-803：用公开投影聚合量做 I1~I5 交叉校验（I3=可见牌计数版）+ 指纹 + `invariant{}` 计数转发；不产出/不放行 invariant{}
 │  └─ __init__.py
 ├─ web\                           # 纯静态前端（无框架、CSS 画牌）
 │  ├─ index.html / app.js / board.js / tiles.css / layout.css
@@ -227,7 +227,7 @@ web (JS) ──HTTP/WS JSON──> rimj.server ──> rimj.session ──> rimj
                                      └──> rimj.view ──> rimj.contracts
 rimj.bots ──> rimj.bridge（只拿 options/actions，不拿他人视图）
 rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
-rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的 invariant{}，不读引擎内部状态）
+rimj.invariants ──> rimj.contracts（只读公开投影聚合量；只读 invariant{} 做计数核对，不用它作为自身再校验的输入）
 ```
 
 | MOD | 名称 | 职责（一句话） | 允许依赖 | 禁止依赖 | 承载 FP |
@@ -240,7 +240,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | MOD-06 | `rimj.bots` | 随机/启发式/外部子进程三种决策方 | MOD-02、MOD-08 | MOD-04（不得看他人视图） | FP-021~023 |
 | MOD-07 | `rimj.records` | 落盘布局、复盘读回、隐私白名单扫描 | MOD-08、MOD-09 | MOD-02（记录行由桥接产出） | FP-033~034、FP-040、FP-043 |
 | MOD-08 | `rimj.contracts` | 帧契约、错误码表、`PlayerViewV1` 22 字段白名单、schema 版本 | stdlib | 其余全部（叶子模块） | FP-012、FP-020、FP-043 |
-| MOD-09 | `rimj.invariants` | **REQ-803 会话层端到端再校验（I1~I5，仅用公开投影聚合量）**、指纹比对、**`invariant{}` 计数核对与日志转发**（**不承担 REQ-105 的每步 I1~I6**，也不得复算六项） | MOD-08 | MOD-02/03 的内部状态；引擎内部对象 | FP-037（**不含 FP-005**） |
+| MOD-09 | `rimj.invariants` | **REQ-803 会话层端到端再校验（I1~I5，仅用公开投影聚合量；其中 I3 为"可见牌计数版"，全量版只在 engine-bridge）**、指纹比对、**`invariant{}` 计数核对与日志转发**。**职责级禁令**：不产出/不覆盖/不放行 `invariant{}`、不判断 `failed`、不参与中止决策；**不承担 REQ-105 的每步 I1~I6** | MOD-08 | MOD-02/03 的内部状态；引擎内部对象 | FP-037（**不含 FP-005**） |
 | MOD-10 | `web/` | 9 分区布局、CSS 画牌、交互、观战条、时间轴、自检页 | 仅 WS/HTTP 契约（JSON） | 任何 Python/Rust 概念名 | FP-025~031、FP-034 |
 | MOD-11 | `scripts/` + `.build/` | 环境固化、构建、压测、哈希锁定 | `req_verify` 命令 | 业务模块 | FP-001、FP-016、FP-039 |
 | MOD-12 | `rimj.main/config/telemetry` | 参数、路径、阶段日志、启动自检 | 全部（组装方） | — | FP-016、FP-042 |
@@ -249,12 +249,16 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 
 1. **物理隔离**：引擎类型（`GameState`/`Action`/`Response`/`Tile`/`Meld`/`SeatMap`）只允许出现在 `engine-bridge/**`；Python 侧仅以字符串牌名（`"3p"`）、整数、布尔在 `contracts` 定义的字典里流通。
 2. **通道隔离**：`rimj.server` 与 `rimj.view` 只与 `rimj.session` 交互，而会话层从 `rimj.bridge` 得到的每一帧都已被 `engine-bridge` 投影过；`rimj.bridge` 的对外接口按设计**只返回 dict/str/int/bool**，不暴露任何"引擎对象代理"。
-3. **校验单一实现（F-026）**：I1~I6 的判定符号只允许出现在 `engine-bridge/src/invariants.rs`；`rimj.invariants` 只允许读取 `invariant{}` 与投影聚合量做 REQ-803 的 I1~I5 再校验，**不得出现 I1~I6 六项的判定实现**（静态断言见下）。
+3. **校验产出的单一来源（F-026 建立，F-027 收窄为职责级）**：`invariant{}` 只能由 `engine-bridge/src/invariants.rs` **产出**。`rimj/**` 的禁令是**职责级**的三条：①不得**产出/覆盖/放行** `invariant{}`（不得对其字段赋值、不得把自算结论写回、不得因自算通过而跳过桥接给出的 `failed`）；②不得**判断** `failed`（该判断只发生在 `rimj/session/**` 的中止决策里，且只读桥接值）；③不得**参与中止决策**以外的用途。**明确允许**：`rimj/invariants/recheck.py` 做 REQ-803 的 I1~I5 **交叉校验**——它只读公开投影聚合量、结果仅用于独立对照与告警（日志 `[recheck] mode=visible`），不写回 `invariant{}`、不影响中止判断。**被禁止的**是在 `rimj/**` 另造一套 REQ-105 的每步 I1~I6 判定并把它当作放行依据（那才是"双实现漂移"）。
 4. **静态断言**（`tests/isolation/`）：
    - `test_layering.py`（AST 扫 import + 标识符黑名单）：`rimj.server` 不得 import `rimj.bridge`；`rimj.view` 不得 import `rimj.bridge` / `rimj.session`；除 `rimj.bridge` 外任何 Python 模块不得 import 桥接内部；
    - `test_web_refs.py`：`web/**` 不得出现 `engine|GameState|SeatMap|riichi_mahjong` 等标识（U6）；
    - `test_project_boundary.py`：`engine-bridge/src/project.rs` 不得出现 `GameState` 字段访问（只允许 `EventTracker`/`SeatObservation`，U6 的引擎侧对偶）；
-   - **`test_invariant_single_source.py`（新增，F-026）**：全树检索 I1~I6 判定符号（点数守恒/牌数 136/每种牌 ≤4/手牌张数/副露结构/非法组合的检查函数名与常量），命中集合必须**只有** `engine-bridge/**`；`rimj/**` 出现即失败。
+   - **`test_invariant_single_source.py`（F-026 建立，F-027 改为职责级判定 + 显式白名单）**：**不再按"I1~I6 语义符号出现的目录"判定**（那种符号黑名单会与 REQ-803 的 I1~I5 交叉校验必然冲突、误报），改为按职责判三条：
+     (a) `invariant{}` 的**构造/写回**只允许出现在 `engine-bridge/src/invariants.rs`；`rimj/**` 出现对 `invariant` 载荷的写入（赋值/合并/生成）即失败；
+     (b) `failed` 的**读取**只允许出现在 `rimj/session/**`（中止决策）与 `rimj/telemetry/**`（日志转发）；任何 `rimj/**` 用自算结果覆盖/放行 `failed` 即失败（静态检查"存在对 `failed` 的写操作"）；
+     (c) **显式白名单** `rimj/invariants/recheck.py`：只允许 import `rimj.contracts`；只允许读公开投影聚合量（`scores`、`wall_remaining`、`concealed_count`、`melds_public`、`discards`、`phase`）；**禁止** import `rimj.bridge` / `rimj.session` 内部、禁止把 `invariant{}` 作为自身输入、禁止写任何状态。
+     三条全满足即通过；任一违背即失败。
 5. **失败即红**：上述断言纳入 `req_config` 的 `unit` 命令，任何一条违例即构建失败，而不是靠评审人肉眼发现。
 
 ### 3.3 受影响调用方与受影响测试
@@ -368,7 +372,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 - **外部决策子进程异常**：`rimj.bots.external` 捕获退出 → 座位接管（`B5 TookOver`）→ 其他座位继续、主进程不退出、记录一条故障事件（**仅限外部子进程座位；真人座位不适用**）。
 - **桥接进程异常退出**：`rimj.bridge` 读到 EOF/心跳超时 → 会话转 `Failed`，打印"桥接异常退出，请人工重启服务"（**不做自动重启**，澄清件 §10.1 ANG-05）；人工重启后按快照恢复（`Recovering`）。
 - **记录写失败**：`rimj.records.writer` 在提交边界 flush 失败 → **立即中止该局**（转 `Failed`）、打印错误上下文、非 0 退出；**不提供"对局继续但记录不完整"的降级**（REQ-901 为 P0，澄清件未授权记录可丢）。
-- **不变量校验失败**：桥接回执 `invariant.failed = Ix` → 该步不提交、会话转 `Failed`、保存现场（`seed`/`window`/`seat`/失败项）用于定位；**不得跳过校验继续推进**，也不得在 Python 侧"复算后放行"（唯一来源在 `engine-bridge`）。
+- **不变量校验失败**：桥接回执 `invariant.failed = Ix` → 该步不提交、会话转 `Failed`、保存现场（`seed`/`window`/`seat`/失败项）用于定位；**不得跳过校验继续推进**，也不得用 Python 侧再校验结果覆盖或放行 `failed`（放行裁决权只属于桥接）。
 
 ### 5.2 状态转移
 
@@ -409,7 +413,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | `Locked` | `next_recheck` | `next.kind == Finished` | `Finished` | 窗口结算完成，进入终局 |
 | `Committing{seat}` | `submit_result(Rejected)` | ①status=rejected ②重试计数 = 0 | `Committing{seat}` | W4：记录错误码，同座位重试一次 |
 | `Committing{seat}` | `submit_result(Rejected)` | ①status=rejected ②重试计数 = 1 | `CommittingFallback` | W4：取 `options[0]` 提交；仍失败则 `Failed` |
-| `Committing*` | `invariant_violated` | ②`invariant.failed != null`（I1~I6 任一失败） | `Failed` | 该步不提交、保存失败项与现场、终止该局（每步全量校验，不降频；不由 Python 复算） |
+| `Committing*` | `invariant_violated` | ②`invariant.failed != null`（I1~I6 任一失败） | `Failed` | 该步不提交、保存失败项与现场、终止该局（每步全量校验，不降频；放行裁决只认桥接值） |
 | `Paused` 连接暂停 | `reconnect(token)` | 令牌有效、座位一致、且该座位 300s 决策窗口**未到期** | `Choose{pending}` | 重发当前 `view`+`options`+锁定态；计时器按已耗时继续扣减（不重置） |
 | `Paused` | `reconnect_late(token)` | 令牌有效、座位一致、但 300s 已到期且已按 W5 自动摸切 | `Choose{pending'}` | 仅重发当前视图；旧窗口动作一律拒（`STALE_WINDOW`）；**不引入座位接管** |
 | `Paused` | `timeout(seat)` | 该座位 300s 决策计时到点（断线与否同一口径） | `CommittingAuto` | 按 W5 自动摸切，对局继续（无独立断线阈值，ESC-002） |
@@ -486,7 +490,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 - **HTTP 路由**：`GET /`（静态界面）、`GET /<静态资源>`、`GET /healthz`（返回 `{engine_ready, seat, commit_seq}`）、**`GET /replay/list`**（历史对局清单 `[{seed, started_at, preset, steps, has_godmode}]`，供复盘选择）、**`GET /replay/<seed>`**（该局 `meta`+`events`+`settlement` 只读数据，供时间轴与跳转）、**`GET /replay/<seed>?step=n`**（可选：服务端直接返回第 n 步视图，供 U4 校验）。`/replay/*` 只读，不接受写操作；未知/不完整 seed → `404 + error{code:REPLAY_NOT_FOUND}`。
 - **桥接请求（Python→Rust）**：`type ∈ {new, wall, submit_action, submit_response, view, god_view, snapshot, restore, fingerprint, ping}`；关键字段：`window_id`、`seat`、`choice`（动作或应答）、`view_kind`、`schema_version`。
 - **桥接响应（Rust→Python）**：`type ∈ {step, view, god_view, snapshot, fingerprint, error}`；关键字段：`status ∈ {accepted, locked, rejected{reason}}`、**`invariant{source:"engine-bridge", seq, checked:["I1".."I6"], failed:null|"I1".."I6", us:{I1:µs,…,I6:µs}}`**、`next{kind, window_id, pending}`、`changes[]`、`records[]`、`views{seat: …}`。
-- **`invariant{}` 的唯一来源（F-026，强约束）**：`invariant{}` **只由 `engine-bridge/src/invariants.rs` 产出**（`source` 字段恒为 `"engine-bridge"`，`seq` 单调递增 = 状态迁移序号）。**Python 侧（`rimj.session` / `rimj.bridge` / `rimj.invariants`）只允许读取该字段做①计数核对（`seq`/行数 == 迁移次数）②日志转发 ③决定是否中止会话；不得自行复算 I1~I6，不得用"复算结果"覆盖或放行 `failed`，也不得把 `invariant{}` 当作 `PlayerViewV1` 的一部分下发给浏览器。** I1~I6 的实现唯一性由 `tests/isolation/test_invariant_single_source.py` 断言（§3.2 第 4 条）。
+- **`invariant{}` 的产出方唯一（F-026 建立，F-027 收窄为职责级）**：`invariant{}` **只由 `engine-bridge/src/invariants.rs` 产出**（`source` 字段恒为 `"engine-bridge"`，`seq` 单调递增 = 状态迁移序号）。**Python 侧的职责级边界**：只允许①读取该字段做计数核对（`seq`/行数 == 迁移次数）②日志转发 ③在 `rimj/session` 的中止决策里读取 `failed`；**不得产出/覆盖/放行 `invariant{}`**（不得对其字段赋值、不得把自算结论写回、不得因自算通过而跳过桥接给出的 `failed`），**不得用任何自算结果替代 `failed` 的裁决**，也不得把 `invariant{}` 当作 `PlayerViewV1` 的一部分下发给浏览器。**同时明确允许**：`rimj/invariants/recheck.py` 按 REQ-803 用公开投影聚合量做 I1~I5 交叉校验（I3 为可见牌计数版），结果只进日志（`[recheck] mode=visible`），不写回、不影响中止。两条断言由 `tests/isolation/test_invariant_single_source.py`（职责级）与 TP-056 共同守住（§3.2 第 4 条）。
 - **客户端下行（服务→浏览器）**：`type ∈ {view, event, options, error, end}`；与澄清件 §6.3 示例逐字段一致；`view` 使用下述 22 字段白名单；**不含 `invariant{}`**（内部诊断面，不下发）。
 - **客户端上行（浏览器→服务）**：`type ∈ {choose, reconnect}`；`{type, window, seat_token, action}`，`reconnect` 带 `seat_token`。
 - **错误码**：`ILLEGAL_ACTION`、`STALE_WINDOW`、`TOKEN_INVALID`、`GOD_MODE_SEATED`（以上四个与澄清件 §6.4 命名一致）、`REPLAY_MISMATCH`、`REPLAY_NOT_FOUND`、`BRIDGE_UNAVAILABLE`、`RECORD_WRITE_FAILED`（终止性：会话转 `Failed`）、`INVARIANT_VIOLATED`（终止性：某步 I1~I6 失败，来自 `invariant.failed`）、`PORT_IN_USE`、`PROTOCOL_ERROR`。**不设记录降级态**：记录不可丢，无降级分支。
@@ -503,7 +507,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | 桥接进程异常退出 | 引擎 panic / OOM / 被杀 | 该局中断（会话转 `Failed`） | `rimj.bridge` 读 EOF 或心跳超时（2s） | **不做自动重启/自愈**（澄清件 §10.1 ANG-05）；立即打印"桥接异常退出，请人工重启服务" | 进程退出 → **由人重启服务** → 启动时读快照恢复到最近一致窗口（REQ-902）；记录一次故障事件 |
 | 半行/畸形 JSONL | 写出被截断、编码错误 | 该行无法解析 | 解析失败即捕获（不 panic） | 单行失败不污染后续；丢弃并记 `PROTOCOL_ERROR` | 连续 3 行失败 → 视为桥接不可用 → 转 `Failed` 并提示人工重启（不自动重启） |
 | 引擎 `Rejected` | 非法动作、窗口号错、重复锁定 | 该次提交无效 | 回执 `status=rejected{reason}` | W4：一次重试 + 降级首个合法项 | 局面不变（前后指纹一致），流程继续 |
-| 不变量校验失败（I1~I6 任一） | 引擎/桥接实现缺陷、越界注入 | 该步不推进；该局中断 | 回执 `invariant.failed`（由 `engine-bridge/src/invariants.rs` 产出） | 该步不提交、打印失败项与 `seed/window/seat` | 会话转 `Failed`；由人定位修复；**不得跳过校验继续推进**，也不得由 Python 复算放行 |
+| 不变量校验失败（I1~I6 任一） | 引擎/桥接实现缺陷、越界注入 | 该步不推进；该局中断 | 回执 `invariant.failed`（由 `engine-bridge/src/invariants.rs` 产出） | 该步不提交、打印失败项与 `seed/window/seat` | 会话转 `Failed`；由人定位修复；**不得跳过校验继续推进**，也不得用 Python 再校验结果放行 |
 | `Locked` 误当错误 | 未实现 W3 | 待答座位被跳过 → 卡死/失败（历史 246/500） | 单测 + 500 局回归 | W3 规则 + TP-010/011 | 修代码（唯一恢复手段），回归守住 |
 | 真人断线/刷新 | 浏览器关闭/网络栈重置 | 该座位待答悬空 | WS 关闭事件 | 会话进入 `Paused`（停止下发，**不另设断线计时**）；真人 300s 决策计时继续（ESC-002） | 300s 内凭令牌重连即恢复（REQ-206，逐字段一致）；到点按 W5 自动摸切继续；超窗后重连仅重发当前视图、旧窗口动作被拒；**不引入座位接管** |
 | 机器座位超时 | 决策慢/子进程卡 | 拖慢对局 | 3s 计时器 | W5 自动摸切 | 记超时事件；下一窗口正常 |
@@ -531,7 +535,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 - **输入校验（按信任边界分层）**：WS 帧层（长度/掩码/opcode/UTF-8）→ 契约层（`type` 白名单、字段类型、`schema_version`）→ 授权层（座位令牌、窗口号、god-mode 锁）→ 引擎层（合法性由 `Rejected` 兜底）。
 - **权限**：真人仅能提交自己座位；令牌与座位一一绑定且开局下发；上帝视角 = 让座且不可逆（会话级锁，非 UI 隐藏）。
 - **敏感数据**：无账号、无密码、无 IP/昵称持久化（REQ-904）；日志只写 `seed/seat/window/action/status/耗时`；记录白名单扫描在验收前执行。
-- **日志与错误上下文**：阶段标记 `[env][engine][session][server][records][replay][invariant]`；每条错误带 `code + window_id + seat + seed`；不变量失败额外带失败项编号（I1~I6）与当步序号；结构化 JSONL 日志便于检索；**不打印手牌与牌山**（避免日志本身成为泄漏源）。
+- **日志与错误上下文**：阶段标记 `[env][engine][session][server][records][replay][invariant][recheck]`；每条错误带 `code + window_id + seat + seed`；不变量失败额外带失败项编号（I1~I6）与当步序号；结构化 JSONL 日志便于检索；**不打印手牌与牌山**（避免日志本身成为泄漏源）。
 - **可观测性**：`meta.json` 记录引擎版本、预设、seed、`schema_version`、commit 序号、指纹；压测脚本输出局数/均值/P50/P95/失败数与 I1~I6 逐项耗时（由 `invariants.rs` 计量）；浏览器自检页输出 JSON 结果（用于 UI 级判定）。
 
 ---
@@ -560,7 +564,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 5. **一次往返办完**：`submit` 响应同时携带 `status/invariant/changes/views`，不引入"先提交再单独取视图"的第二次往返。
 6. **投影用增量**：常驻 `EventTracker` 逐事件 `apply_mjai_event`（O(1)）；全量 `project_state` 只用于重连与复盘跳转（低频）。
 7. **落盘不进热路径**：记录与快照入队由后台线程写；提交路径只入队，flush 发生在提交边界（局末/结算前），不逐条 `fsync`。
-8. **每步 I1~I6 全量校验（REQ-105 字面，ESC-001 裁决）**：**每次状态迁移后由 `engine-bridge/src/invariants.rs` 执行 I1 点数守恒、I2 牌数 136、I3 每种牌 ≤4、I4 手牌张数、I5 副露结构、I6 非法状态组合**六项**全部**校验；**不降频、不抽样、不分级**——本设计不存在任何分级划分与抽样参数，且**只有这一处实现**（桥接与万局压测共用，Python 不复算）。校验执行必须可观察（TP-005 断言"每步校验执行次数 == 状态迁移次数"，防"接线缺漏也算 0 失败"）。**该形态可能使单局超过 Q-006 的 2ms 门槛**：若实测超支，须按 §1.5 带实测数据（局数、均值、P95、I1~I6 逐项耗时）提请需求提出人重新裁定 Q-006，**设计/开发阶段不得自行放宽**；如需修改 REQ-105 的频度文字，须走变更流程（`req_change`）。**本段即为此口径的显式登记：本设计遵循 REQ-105 字面（每步全量），不存在频度放宽；任何放宽须先经变更流程修改 REQ-105。**
+8. **每步 I1~I6 全量校验（REQ-105 字面，ESC-001 裁决）**：**每次状态迁移后由 `engine-bridge/src/invariants.rs` 执行 I1 点数守恒、I2 牌数 136、I3 每种牌 ≤4、I4 手牌张数、I5 副露结构、I6 非法状态组合**六项**全部**校验；**不降频、不抽样、不分级**——本设计不存在任何分级划分与抽样参数，且**REQ-105 的每步六项判定只有这一处实现**（桥接与万局压测共用；Python 侧按 REQ-803 另做 I1~I5 交叉校验，信息面不同、不写回、不放行）。校验执行必须可观察（TP-005 断言"每步校验执行次数 == 状态迁移次数"，防"接线缺漏也算 0 失败"）。**该形态可能使单局超过 Q-006 的 2ms 门槛**：若实测超支，须按 §1.5 带实测数据（局数、均值、P95、I1~I6 逐项耗时）提请需求提出人重新裁定 Q-006，**设计/开发阶段不得自行放宽**；如需修改 REQ-105 的频度文字，须走变更流程（`req_change`）。**本段即为此口径的显式登记：本设计遵循 REQ-105 字面（每步全量），不存在频度放宽；任何放宽须先经变更流程修改 REQ-105。**
 9. **分层定位**：万局压测走 Rust 进程内直连（不经桥接），避免把桥接开销混入引擎门槛；但**不排除**每步全量校验开销（该校验由同一 `invariants.rs` 在进程内执行，必须计入引擎层计时口径）。
 
 **容量边界**：单局记录 <1MB（≈100~300 行事件 × ~200B + 快照 ≈ 数十 KB）；`data/records/` 全量保留不清理（Q-012），万局量级约数百 MB，按 `<seed>/` 分目录无单文件膨胀；浏览器端同时只维护 1 个对局视图 + 1 个观战视图。
@@ -591,7 +595,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 
 ### 7.4 可维护性
 
-- **模块边界**：§3.2 的 MOD 表 + 单向依赖 + 分层断言，使"越界"在构建级别红掉；REQ-105 的每步校验只有 `engine-bridge/src/invariants.rs` 一处实现（避免双实现漂移）。
+- **模块边界**：§3.2 的 MOD 表 + 单向依赖 + 分层断言，使"越界"在构建级别红掉；REQ-105 的**每步六项判定**只有 `engine-bridge/src/invariants.rs` 一处实现（避免双实现漂移）；REQ-803 的会话层再校验是**另一用途的交叉校验**，不被当作放行依据。
 - **契约版本化**：`schema_version` 必填、变更需评审；`contracts/view_schema.py` 是 22 字段白名单的唯一真相，前端字段常量由自检页交叉验证。
 - **"引擎知识"单一职责**：所有引擎概念（`NextStep`/`SubmitStatus`/`RejectReason`/`Seat`/`Tile`）只出现在 `engine-bridge`，Python 侧用契约枚举表达，避免"半懂引擎"的散落判断。
 - **错误码集中**：`contracts/errors.py` 一张表（含中文提示文案与"是否终止性"标记），新增错误码必须登记场景与 TP。
@@ -608,7 +612,8 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 ### 7.6 可观测性
 
 - 启动五行固定日志（与澄清件 §6.3 一致）；每局 `[session] round_start/round_end`；每次拒绝 `[session] rejected code=… window=… seat=…`；每次故障 `[fault] …`（座位接管、桥接异常退出、记录写失败）。
-- **`[invariant]` 行的唯一来源（F-026）**：每步 `[invariant] seq=… checked=I1..I6 result=ok|Ix us={…}` **由 `engine-bridge/src/invariants.rs` 写出**（桥接 stdout；万局压测写自身 stdout）；Python 侧**只转发/归档该行**（`rimj.telemetry` 原样落 `data/logs/`），不生成、不改写、不补写。TP-005 的"行数 == 迁移次数"即以此行为准。
+- **`[invariant]` 行的产出方唯一（F-026/F-027）**：每步 `[invariant] seq=… checked=I1..I6 result=ok|Ix us={…}` **由 `engine-bridge/src/invariants.rs` 写出**（桥接 stdout；万局压测写自身 stdout）；Python 侧**只转发/归档该行**（`rimj.telemetry` 原样落 `data/logs/`），不生成、不改写、不补写。TP-005 的"行数 == 迁移次数"即以此行为准。
+- **`[recheck]` 行（REQ-803，独立用途）**：`rimj/invariants/recheck.py` 产出 `[recheck] seq=… mode=visible result=ok|Ix`，仅作交叉校验留痕与告警，**不参与中止决策**、不写回 `invariant{}`。
 - **运行期自检**：`GET /healthz` 返回 `{engine_ready, seat, commit_seq, invariant_seq}`（后者直接取自桥接最近一次 `invariant.seq`，用于确认校验面在跑）；浏览器自检页结果可选回传写入 `data/records/<seed>/selftest.json` 作为验收证据。
 - **可回溯**：每局目录自带 seed + preset + 引擎版本 + 指纹，使"这一局怎么来的"自包含（REQ-901/903）。
 
@@ -630,9 +635,9 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | 隐私/数据保护：真人身份信息 | 记录/日志字段白名单；`session_id` 不透明；不采集 UA/IP/昵称 | `rimj.records.privacy` 扫描 `data/records/` 与日志（TP-063） |
 | 合规：许可证合规 | 只用 vendor 引擎（MIT OR Apache-2.0）；不接 Mortal 权重（AGPL 0 个）；比对基准只在 `verify/`、不进交付运行时；生成 `docs/REQ-20261214-001/deps.md` 依赖清单 | 依赖清单审查 + 许可证文件核对 |
 | 兼容性：对外 Schema | 只支持 `PlayerViewV1`（22 字段）；`schema_version` 白名单 + 客户端拒绝解析 + 未知 type 忽略 | TP-018（22 字段双向比对 + 不含 invariant）、TP-023 |
-| 可维护性：契约版本化与依赖方向 | `contracts` 单一真相；分层断言；错误码集中；**REQ-105 校验单一实现**；口径变更须走评审/变更流程（ESC-001/ESC-002 为实例） | 分层/白名单断言（TP-024、TP-043）+ `test_invariant_single_source.py`（纳入 TP-005 ④）+ 代码评审 |
+| 可维护性：契约版本化与依赖方向 | `contracts` 单一真相；分层断言；错误码集中；**REQ-105 每步判定单一实现 + `invariant{}` 产出方唯一（职责级）**；口径变更须走评审/变更流程（ESC-001/ESC-002 为实例） | 分层/白名单断言（TP-024、TP-043）+ `test_invariant_single_source.py`（职责级，纳入 TP-005 ④）+ 代码评审 |
 | 可测试性：确定性与用例独立性 | seed 复现；固定牌山；假桥接替身（含 `invariant{}`）；一致性用例可独立运行；预设取值联动断言；**校验执行计数可观察** | 指纹比对脚本（TP-003）+ 独立运行命令（TP-057）+ TP-005/TP-012 |
-| 可观测性：每局可复盘 | 每局 `meta/events/settlement/snapshot` 四件 + 指纹；阶段日志；`[invariant]` 每步记录（唯一来源 engine-bridge）；`/replay/list` 可枚举 | 目录覆盖率检查 + 抽查 5 局完整复盘（TP-060）+ 清单枚举（TP-065） |
+| 可观测性：每局可复盘 | 每局 `meta/events/settlement/snapshot` 四件 + 指纹；阶段日志；`[invariant]` 每步记录（产出方 engine-bridge）；`/replay/list` 可枚举 | 目录覆盖率检查 + 抽查 5 局完整复盘（TP-060）+ 清单枚举（TP-065） |
 | 易用性/可访问性：界面可用性 | 9 分区固定栅格（1280×800）；快捷键 `1~9/r/Enter/Space`；破坏性动作二次确认 | 浏览器自检页 + 人工走查（TP-042 / TP-044 / TP-046） |
 | 可移植性/部署：运行环境收敛 | `env.ps1` 固化目标三元组与目录；零三方 Python 依赖；离线可构建 | 断网构建 + import 白名单断言（TP-001 附带断言） |
 | 本地化/国际化：多语言 | **不适用（P3）**：仅中文界面、单人本地使用，无 i18n 需求；文案集中在 `contracts/errors.py` 与前端常量 | 仅登记，无验证 |
@@ -653,7 +658,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | TP-002 | FP-002 | P0 | 固定牌山 + `majsoul` 预设 | 跑 B01 四用例并与期望比对 | 荣和發=5番40符 子8000/亲12000；荣和2p=4番40符 子8000/亲12000；自摸發=6番30符 3000/6000；自摸2p=5番30符 2000/4000 |
 | TP-003 | FP-003 | P0 | 同 `(seed, rules, actions)` 可重放 | 重放 100 次，逐次算末状态 SHA-256 | 100 个指纹完全相同，0 次不一致 |
 | TP-004 | FP-004 | P0 | release 构建完成；**每步 I1~I6 全量校验开启**，且校验由 `engine-bridge/src/invariants.rs` 执行（与桥接同一实现，ESC-001） | 跑 `engine-bridge/examples/wanju_stress.rs` 10000 局（与 TP-005 同一运行） | 失败 0 局；**含每步全量校验**的单局均值 <2ms；输出局数/均值/P50/P95 与 I1~I6 逐项耗时；若均值超 2ms，按 §1.5 带实测数据提请重裁，**不在设计阶段放宽**。证据对象 = `examples/wanju_stress.rs` + `src/invariants.rs` |
-| TP-005 | FP-005 | P1 | 同上（同一运行） | 在同一次万局运行内统计两个独立计数器：`状态迁移次数` 与 `invariant.seq` 最大值（每次迁移应恰好 +1），并核对 `[invariant]` 日志行数 | ①**每步校验执行次数 == 状态迁移次数**（`invariant.seq` 逐局连续且累计相等；任一不等即失败，防"校验接线缺漏但 0 失败"）；②I1~I6 断言 0 次失败；③`[invariant]` 行数 == 迁移次数；④`test_invariant_single_source.py` 通过（I1~I6 判定符号只出现在 `engine-bridge/**`） |
+| TP-005 | FP-005 | P1 | 同上（同一运行） | 在同一次万局运行内统计两个独立计数器：`状态迁移次数` 与 `invariant.seq` 最大值（每次迁移应恰好 +1），并核对 `[invariant]` 日志行数 | ①**每步校验执行次数 == 状态迁移次数**（`invariant.seq` 逐局连续且累计相等；任一不等即失败，防"校验接线缺漏但 0 失败"）；②I1~I6 断言 0 次失败；③`[invariant]` 行数 == 迁移次数；④`test_invariant_single_source.py` 按**职责级**判定通过（`rimj/**` 不产出/不覆盖/不放行 `invariant{}`、不判断 `failed`、不参与中止决策） |
 | TP-006 | FP-005 | P1 | 构造 I1~I6 六类越界注入源（注入方式见下表） | 对六项各注入至少一例，观察断言触发时机 | 六项**各自**在**当步**即触发断言失败（不是局末才发现）：注入后该步 `invariant.failed=Ix`（该字段只由 `engine-bridge` 产出）、会话转 `Failed`、错误被捕获不崩溃；六项全部有命中记录 |
 | TP-007 | FP-006 | P0 | 同一 seed | 两次生成牌山逐元素比对 | 完全相同（136 元素逐一相同） |
 | TP-008 | FP-006 | P0 | 一段固定 136 元素序列 | `from_tile_sequence` 注入并打完整局 | 走向与指定局一致；`meta.json` 内含该 seed |
@@ -704,7 +709,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | TP-053 | FP-034 | P1 | 已载入复盘（N 步） | 依次点 ◀◀ ◀ ▶ ▶▶ | 步进与首末跳转正确；`n=0` 时 ◀◀/◀ 禁用、`n=N` 时 ▶/▶▶ 禁用 |
 | TP-054 | FP-035 | P0 | `verify/vendor/mahjong` 2.3.0 可用 | 复算 B02~B14 写入 `data/golden/`，跑自动回归 | golden 生成成功；引擎输出与 golden 逐例相等，0 偏差 |
 | TP-055 | FP-036 | P0 | golden 与用例集就绪 | 跑 ≥200 例（含立直/副露/七对/国士/流局罚符）双向比对 | 番/符/点三项一致率 100% |
-| TP-056 | FP-037 | P1 | 会话层再校验开启（REQ-803：仅用公开投影聚合量做 I1~I5） | 跑 1000 局 | I1~I5 再校验 0 次失败；再校验执行次数与迁移次数一致；**且不出现 I1~I6 的 Python 侧实现**（`test_invariant_single_source.py` 通过） |
+| TP-056 | FP-037 | P1 | 会话层再校验开启（REQ-803：仅用公开投影聚合量做 I1~I5；I3 为"可见牌计数版"，全量版只在 engine-bridge） | 跑 1000 局；同时对 `rimj/**` 跑 `test_invariant_single_source.py`（职责级判定） | ①I1~I5 再校验 0 次失败（按上述信息面口径；`[recheck] mode=visible` 日志逐局齐全）；②再校验执行次数与迁移次数一致；③`test_invariant_single_source.py` **按职责级判定通过**——即 `rimj/**` 未产出/未覆盖/未放行 `invariant{}`、未判断 `failed`、未参与中止决策，且 `rimj/invariants/recheck.py` 仅读公开投影聚合量；④**允许** `rimj/invariants/recheck.py` 中存在 I1~I5 交叉校验实现，与本条③不冲突（门禁判的是职责而非"是否存在校验代码"） |
 | TP-057 | FP-038 | P1 | 一致性用例集在盘 | 脱离服务端执行独立命令 | 退出码 0；用例含"固定牌山+期望合法动作集"与"非法动作+期望错误码"两类 |
 | TP-058 | FP-039 | P0 | release 构建 + 假客户端 | 会话层跑 1000 局，逐局计时 | 0 失败；单局 P95 <50ms（含桥接、不含网络）；输出 P50/P95 |
 | TP-059 | FP-039 | P0 | 服务已启动 | 客户端脚本端到端跑 100 局（经 WS） | 0 失败，输出局数与失败明细 |
@@ -790,7 +795,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | 真人身份信息 | §6.3 / §7.3 | TP-063 |
 | 许可证合规 | §7.4 / §7.7 依赖清单 | 依赖清单审查（`docs/…/deps.md`）+ 许可证核对 |
 | 对外 Schema | §5.3 / §7.7 | TP-018（22 字段双向比对 + 不含 invariant）、TP-023 |
-| 契约版本化与依赖方向 | §3.2 / §7.4 | TP-024、TP-043、TP-056、`test_invariant_single_source.py`、代码评审 |
+| 契约版本化与依赖方向 | §3.2 / §7.4 | TP-024、TP-043、TP-056、`test_invariant_single_source.py`（职责级）、代码评审 |
 | 确定性与用例独立性 | §7.5 | TP-003、TP-012、TP-057 |
 | 每局可复盘 | §6.3 / §7.6 | TP-060、TP-065 |
 | 界面可用性 | §7.8 | TP-042、TP-044、TP-046 |
@@ -815,7 +820,7 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 | D-3 | 不复用 `runner` 的每消息两阶段持久化，改为"记录异步 + 提交边界 flush + 快照原子替换 + **人工重启**后恢复到最近一致窗口" | runner 契约（`runner/README.md:58-68`）与 Q-006 会话层 P95<50ms 冲突；澄清件 §4 第 18 条把持久化限定为快照恢复 | **已评审确认（design_p1_review r2）**：评审接受该取舍；保留"若需更强持久化"的升级路径（影响面 = 桥接单一进程 + 会话层去掉驱动循环，P95 需重测） |
 | D-4 | 桥接通道 = mjai 事件行（词表原样）+ 必要的信封行（`view`/`step`/`snapshot`） | 澄清件 §8「引擎与会话层走 mjai JSONL 子进程 stdio」；REQ-303 要求 `PlayerViewV1` 由引擎侧投影产出，故通道需要一个视图信封 | **已评审确认（design_p1_review r2）**，并经评审认定**不构成对澄清件 §8 的实质偏离**：Q-001 只规定"两侧走 mjai JSONL 子进程 stdio"，未封闭帧类型集；view/step/snapshot 信封行是 REQ-303 的必要实现 |
 | D-5 | `Locked` 作为会话生命周期的一等状态，pending 每次以回执 `next` 重算，禁止缓存与重复提交 | `flow.rs:159-173` 语义 + `engine_stress.rs:94-103` 实践 + 澄清件 §1 痛点 1（246/500） | 无需确认（REQ-202 已明文规定该行为） |
-| D-6 | **每步执行 I1~I6 全量校验**（不降频、不抽样、不分级），**实现唯一 = `engine-bridge/src/invariants.rs`（桥接与万局压测共用）**；引擎层 <2ms 的计时口径包含该校验开销；若实测超支，按 §1.5 带实测数据提请重裁 Q-006，设计/开发阶段不得自行放宽 | REQ-105 字面（"每次状态迁移后校验 I1~I6"）+ **真人裁决 ESC-001（= A）** + **评审 F-026（校验必须落到可被 TP-004 计量的 Rust 模块）** | **已裁定（ESC-001）+ 已按 F-026 落到 MOD-01**：本设计不存在任何校验频度放宽；Python 侧不复算 I1~I6；如需放宽必须先经变更流程修改 REQ-105 |
+| D-6 | **每步执行 I1~I6 全量校验**（不降频、不抽样、不分级），**REQ-105 判定唯一实现在 `engine-bridge/src/invariants.rs`（桥接与万局压测共用）**；**`invariant{}` 产出方唯一、Python 侧按职责级边界（不产出/不覆盖/不放行、不判 `failed`、不参与中止决策）**；引擎层 <2ms 的计时口径包含该校验开销；若实测超支，按 §1.5 带实测数据提请重裁 Q-006，设计/开发阶段不得自行放宽 | REQ-105 字面 + **ESC-001（= A）** + **评审 F-026/F-027（校验须落到可被 TP-004 计量的 Rust 模块；门禁须为职责级以兼容 REQ-803）** | **已裁定（ESC-001）+ 已按 F-026/F-027 落到 MOD-01 与职责级门禁**：本设计不存在任何校验频度放宽；REQ-803 的 I1~I5 交叉校验与门禁互不冲突；如需放宽必须先经变更流程修改 REQ-105 |
 | D-7 | 兜底方案：**仅在 P95 实测不达标时**，把窗口循环下移到桥接进程内（会话层退化为命令通道） | §7.2 最后一级性能降级；该改动会改变 Q-001 的分层分工 | **待评审/CR**：仅为登记项，**本期不实现**；若需启用，必须单独评审并走变更流程 |
 
 ## 12. 范围外承接声明（继承澄清件 §4 与 §10.1，本期均不做）
@@ -861,13 +866,14 @@ rimj.invariants ──> rimj.contracts（只读投影聚合量 + 桥接上报的
 - ANG-13：不申请商用授权与法务审查；不做 AGPL 规避设计；不申请服务器预算与云资源；不做合规认证。
 - ANG-14：不新增自研役种与规则术语；不改 mjai 协议字段名；不引入简称替换计划书 §11 术语表；**不把「上帝视角」「跟随视角」「复盘」改名**。
 
-**本期纳入（附理由）**：无——本设计未新增任何澄清件之外的功能；`web/selftest.html`、`tests/fakes/`、`engine-bridge/src/invariants.rs` 与 `/replay/*` 只读路由均为澄清件既有 REQ（REQ-105、REQ-703、REQ-302/304）的实现载体，不构成新增功能范围。
+**本期纳入（附理由）**：无——本设计未新增任何澄清件之外的功能；`web/selftest.html`、`tests/fakes/`、`engine-bridge/src/invariants.rs`、`rimj/invariants/recheck.py` 与 `/replay/*` 只读路由均为澄清件既有 REQ（REQ-105、REQ-803、REQ-703、REQ-302/304）的实现载体，不构成新增功能范围。
 
 ---
 
-**版本与自检**：design-p1 **v4**（第 3 轮评审闭环版）。
+**版本与自检**：design-p1 **v5**（第 4 轮评审闭环版）。
 - v1：首版。
 - v2：第 1 轮闭环（字段数 22、删除记录降级、去自动自愈、偏离声明与 D-3/D-4 登记、二进制帧 TP-064、FP/TP 优先级列、TP-049/051 引用、D-7 登记、复盘路由与 TP-065~067、TP-004/005 关系、TP-012 预设联动、状态机缺口、§1.1 落点）。
 - v3：第 2 轮闭环（按 ESC-001 恢复每步 I1~I6 全量校验、按 ESC-002 移除断线自动摸切、F-021 校验可观察证明、F-022 登记"无频度放宽"、F-025 轮次改 r2）。
-- v4：第 3 轮闭环（**F-026**：新增 `engine-bridge/src/invariants.rs` 作为 REQ-105 每步 I1~I6 的唯一实现，FP-005 由 MOD-09 改挂 MOD-01；MOD-09 收窄为 REQ-803 的 I1~I5 端到端再校验 + 计数转发；§5.3/§7.6 写明 `invariant{}` 唯一来源为 engine-bridge、Python 只计数核对与日志转发；§5.2.1 固定 `Committing*` 守卫顺序为 status→invariant→next.kind；新增 `test_invariant_single_source.py` 单一实现断言并纳入 TP-005 ④与 TP-056）。
-自检：FP 43 / TP 68 / REQ 覆盖 43-43 / 范围外 21 项 + 14 角度逐条承接 / 每步全量校验无降频口径残留 / 校验实现唯一（Rust）无 Python 双实现 / 断线规则无独立阈值残留 / 未进入代码级 / 未修改任何冻结口径（REQ-301 的 22 字段、REQ-105 字面、REQ-205/206 文字均按原文呈现）。
+- v4：第 3 轮闭环（F-026：新增 `engine-bridge/src/invariants.rs` 作为 REQ-105 每步 I1~I6 的唯一实现，FP-005 改挂 MOD-01；MOD-09 收窄为 REQ-803 的 I1~I5 再校验 + 计数转发；`invariant{}` 唯一来源；`Committing*` 守卫顺序固定；新增 `test_invariant_single_source.py`）。
+- v5：第 4 轮闭环（**F-027**：把 `invariant{}` 单一来源门禁从"符号目录黑名单"改为**职责级判定**——`rimj/**` 不产出/不覆盖/不放行 `invariant{}`、不判断 `failed`、不参与中止决策，并**显式白名单** `rimj/invariants/recheck.py`；§3.2 第 3/4 条、MOD-09、FP-037、TP-056 与 §1.3/§1.5/§5.3/§7.4/§7.6/§9.2 的同一表述同步改写；FP-037 与 MOD-09 明确"只有 I3 需全量牌身份，会话层 I3 为可见牌计数版，全量版只在 engine-bridge"）。
+自检：FP 43 / TP 68 / REQ 覆盖 43-43 / 范围外 21 项 + 14 角度逐条承接 / 每步全量校验无降频口径残留（ESC-001 未动）/ 断线 300s 同口径与无座位接管（ESC-002 未动）/ 单一来源门禁为职责级且与 REQ-803 不互斥 / 未进入代码级 / 未修改任何冻结口径（REQ-301 的 22 字段、REQ-105 字面、REQ-205/206 文字均按原文呈现）。
