@@ -1,4 +1,9 @@
-"""U3 界面信息边界：复盘视角只读 + 链状态如实（REQ-703）。"""
+"""界面附加项：复盘视角只读 + 链状态如实（REQ-703）。
+
+**编号纪律（F-055）**：本文件不承担澄清件 U3 定义（U3 = 让座后提交被拒，见
+`test_u3_godmode_submit_rejected.py`），按内容命名（随本次提交重命名为
+`test_ui_replay_readonly.py`）。
+"""
 
 import os
 import sys

@@ -20,7 +20,10 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+# 遮蔽断言与 isolation 用例共用同一实现（F-059：避免 4 处等价重复）。
+sys.path.insert(0, os.path.join(ROOT, "tests", "isolation"))
 
+from _fixture import assert_masked_opponents  # noqa: E402
 from rimj.server import ws_frame  # noqa: E402
 from rimj.view import spectator, ui_model  # noqa: E402
 from rimj.view.masking import MASK_TILE, masked_player, placeholders  # noqa: E402
@@ -241,14 +244,8 @@ def check_spectator():
     follow = spectator.follow(view, seat=1, concealed_counts={0: 13, 2: 13, 3: 14})
     own = follow["view"]["hand"]
     assert own == ["1m", "2m", "3m"], "follow must keep own hand real: %r" % (own,)
-    for opponent in follow["opponents"]:
-        assert opponent["masked"] is True, "opponent %r not masked" % (opponent,)
-        assert opponent["tiles"] == [MASK_TILE] * (opponent["concealed_count"] or 0), (
-            "opponent %r tiles are not placeholders" % (opponent,)
-        )
-        for tile in opponent["tiles"]:
-            assert tile == MASK_TILE, "real tile leaked: %r" % (tile,)
-    counts = [o["concealed_count"] for o in follow["opponents"]]
+    # 遮蔽契约的唯一实现（与 tests/isolation 共用，F-059）。
+    counts = assert_masked_opponents(follow, expected_counts={0: 13, 2: 13, 3: 14})
     ok("view-1-follow-masked",
        "own_hand=%r opponents_masked=%d placeholders=%r counts=%r"
        % (own, len(follow["opponents"]), MASK_TILE, counts))

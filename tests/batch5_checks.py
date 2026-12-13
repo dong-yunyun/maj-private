@@ -112,11 +112,17 @@ def check_ws_isolation():
     assert delivered == 5, "expected 5 healthy deliveries (4 players + 1 spectator), got %d" % (delivered,)
     assert len(server.connections) == 5, "only the broken connection should be removed"
 
-    # 坏 JSON 只回给该连接，不影响其他
+    # 坏 JSON 只回给该连接，不影响其他（F-057：原先的 before/after 自比较恒真，已改快照比对）。
+    others = {seat: list(inbox.get(seat, [])) for seat in (1, "spectator")}
+    own_before = len(inbox.get(0, []))
     server.on_text(conns[0], "{not json")
-    assert inbox[0][-1]["type"] == "error" and inbox[0][-1]["code"] == "PROTOCOL_ERROR"
-    before = len(inbox.get(1, []))
-    assert len(inbox.get(1, [])) == before, "other connections must not receive the error"
+    assert len(inbox.get(0, [])) == own_before + 1, "肇事连接必须恰好收到一条回执帧"
+    assert inbox[0][-1]["type"] == "error" and inbox[0][-1]["code"] == "PROTOCOL_ERROR", (
+        "坏 JSON 必须回 PROTOCOL_ERROR: %r" % (inbox[0][-1],))
+    for seat, snapshot in others.items():
+        assert inbox.get(seat, []) == snapshot, (
+            "错误帧不得扩散到其他连接（seat=%r 收到了新帧）: %r -> %r"
+            % (seat, snapshot, inbox.get(seat, [])))
 
     # 该座位内部炸掉：只关这条连接
     seat2_conn = conns[2]
@@ -206,7 +212,16 @@ def check_external_crash(bridge_bin):
 # --------------------------------------------------------------------------
 # C. heuristic 批量
 # --------------------------------------------------------------------------
-def check_heuristic(bridge_bin, target=500, budget_s=90):
+def check_heuristic(bridge_bin, target=None, budget_s=None):
+    """启发式座位批量：**500 局门槛必须可判定**（F-056）。
+
+    判据（与 test-plan TC-023 / REQ-502 一致）：`completed == target` 且 `failures == 0`。
+    预算（默认 120s）只用于避免门禁无限挂住：**预算耗尽即失败**，并打印已完成局数与速率，
+    由测试按 test-plan §10.3 的「分批累计」口径处理——不得把「预算到了」当成通过。
+    `RIMJ_HEURISTIC_GAMES` / `RIMJ_HEURISTIC_BUDGET_S` 仅供排查时改样本，不作为放行开关。
+    """
+    target = int(os.environ.get("RIMJ_HEURISTIC_GAMES", target or 500))
+    budget_s = float(os.environ.get("RIMJ_HEURISTIC_BUDGET_S", budget_s or 120.0))
     client = BridgeClient([bridge_bin]).start()
     completed = 0
     failures = 0
@@ -239,14 +254,16 @@ def check_heuristic(bridge_bin, target=500, budget_s=90):
         client.close()
 
     elapsed = time.time() - started
-    capped = (completed + failures) < target
-    assert failures == 0, "heuristic 批量出现 %d 次失败" % (failures,)
-    ok(
-        "heuristic-1-batch",
-        "completed=%d/%d failures=%d steps=%d elapsed=%.1fs budget_hit=%s"
-        % (completed, target, failures, steps_total, elapsed, capped),
-    )
-    return completed, target, capped
+    rate = completed / elapsed if elapsed > 0 else 0.0
+    detail = ("completed=%d/%d failures=%d steps=%d elapsed=%.1fs rate=%.2f games/s"
+              % (completed, target, failures, steps_total, elapsed, rate))
+    assert failures == 0, "heuristic 批量出现 %d 次失败（%s）" % (failures, detail)
+    assert completed == target, (
+        "启发式 500 局门槛未跑满：%s（预算 %.0fs 耗尽）。REQ-502 要求 500 局 0 失败；"
+        "要分批累计请按 test-plan §10.3 跨批累计后断言总数，不得以预算为由放行"
+        % (detail, budget_s))
+    ok("heuristic-1-batch", detail)
+    return completed, target, False
 
 
 # --------------------------------------------------------------------------
@@ -297,8 +314,9 @@ def check_frontend():
     ok("web-3-nine-zones", "zones=%s" % (",".join(SECTION_IDS),))
 
     css = _read(os.path.join(WEB, "css", "tiles.css"))
-    assert "#F5F2E8" in css.upper().replace("#F5F2E8", "#F5F2E8"), "tile background colour missing"
-    assert "48px" in css and "64px" in css, "tile size 48x64 missing"
+    # F-061：去掉 `.replace("#F5F2E8", "#F5F2E8")` 这类自身替换（no-op）的调试残留。
+    assert re.search(r"#f5f2e8", css, re.I), "tile background colour #F5F2E8 missing"
+    assert re.search(r"\b48px\b", css) and re.search(r"\b64px\b", css), "tile size 48x64 missing"
     missing = []
     for suit in ("m", "p", "s"):
         for rank in range(1, 10):
@@ -321,18 +339,33 @@ def check_frontend():
     ok("web-5-no-internal-refs", "JS has no %s" % (",".join(FORBIDDEN_JS_TOKENS),))
 
     actions = scripts["actions.js"]
-    for expected in ('"r"', '"Enter"', '" "', "handleKey", "can_undo"):
-        assert expected in actions, "actions.js missing %r" % (expected,)
-    assert "1" in actions and "9" in actions, "digit range 1-9 missing"
-    ok("web-6-shortcuts", "keys: 1~9 / r / Enter / Space; can_undo=false 由 UIModel 强制")
+    # F-058：原先 `assert "1" in actions and "9" in actions` 几乎恒真（数字字符遍地都是）。
+    # 改为断言**键位分支结构**：数字键必须是 `parseInt` + 1..9 边界比较，其余三键各有分支。
+    assert re.search(r"function digitToIndex\(key\)", actions), "actions.js 缺 digitToIndex 映射"
+    assert re.search(r"parseInt\(key,\s*10\)", actions), "数字键必须经 parseInt 解析"
+    assert re.search(r"value\s*<\s*1\s*\|\|\s*value\s*>\s*9", actions), (
+        "数字键必须限定在 1~9（缺边界比较）")
+    for pattern, label in (
+        (r'key\s*===\s*"r"\s*\|\|\s*key\s*===\s*"R"', "r/立直"),
+        (r'key\s*===\s*"Enter"', "Enter/确认"),
+        (r'key\s*===\s*" "\s*\|\|\s*key\s*===\s*"Spacebar"', "Space/摸切"),
+    ):
+        assert re.search(pattern, actions), "actions.js 缺 %s 的键位分支" % (label,)
+    assert "onSelectTile" in actions and "onRiichi" in actions, "键位回调未接线"
+    ok("web-6-shortcuts", "keys: 1~9(parseInt+边界) / r / Enter / Space 分支齐备；can_undo=false")
 
     spectator = scripts["spectator.js"]
-    for expected in ("◀◀", "◀", "▶", "▶▶", "[n/N]", "requestGodMode"):
-        if expected == "[n/N]":
-            assert '"/"' in spectator or "/" in spectator, "timeline counter missing"
-            continue
+    for expected in ("◀◀", "◀", "▶", "▶▶", "requestGodMode"):
         assert expected in spectator, "spectator.js missing %r" % (expected,)
-    ok("web-7-spectator-bar", "3 modes + god confirm dialog + timeline ◀◀ ◀ [n/N] ▶ ▶▶")
+    # F-058：原先 `"/" in spectator` 恒真。改为断言计数器的**格式化表达式** `[step/total]`。
+    assert re.search(
+        r'"\["\s*\+\s*step\s*\+\s*"/"\s*\+\s*total\s*\+\s*"\]"', spectator), (
+        "时间轴计数必须是 [step/total] 的格式化表达式（REQ-704 的 [n/N]）")
+    assert re.search(r'first\.disabled\s*=\s*step\s*<=\s*0', spectator), (
+        "时间轴必须按 step<=0 禁用首/上一步")
+    assert re.search(r'next\.disabled\s*=\s*step\s*>=\s*total', spectator), (
+        "时间轴必须按 step>=total 禁用下一步/末步")
+    ok("web-7-spectator-bar", "3 modes + god confirm dialog + timeline ◀◀ ◀ [step/total] ▶ ▶▶（边界禁用）")
 
 
 def main():

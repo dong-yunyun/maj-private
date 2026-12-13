@@ -1,4 +1,9 @@
-"""U5 界面信息边界：观战三模式与确认闸门（REQ-701 / REQ-702）。"""
+"""界面附加项：观战三模式与确认闸门（REQ-701 / REQ-702）。
+
+**编号纪律（F-055）**：本文件不承担澄清件 U5 定义（U5 = 非法动作被拒后局面不变，见
+`test_u5_illegal_action_state.py`），按内容命名（随本次提交重命名为
+`test_ui_three_modes.py`）。
+"""
 
 import os
 import sys

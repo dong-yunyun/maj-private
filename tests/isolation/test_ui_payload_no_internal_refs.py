@@ -1,4 +1,9 @@
-"""U4 界面信息边界：前端载荷不得含引擎内部字段（REQ-701 / R1 的界面侧）。"""
+"""界面载荷：前端载荷不得含引擎内部字段（REQ-603 / U6 的载荷侧）。
+
+**编号纪律（F-055）**：本文件不承担澄清件 U4 定义（U4 = 复盘跳转逐字段一致，见
+`test_u4_replay_step_view.py` 与 functional 的 TC-060），按内容命名（随本次提交重命名为
+`test_ui_payload_no_internal_refs.py`）。源码侧（web/**）的同类断言见 `test_u6_no_engine_refs.py`。
+"""
 
 import json
 import os

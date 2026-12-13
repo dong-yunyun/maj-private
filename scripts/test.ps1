@@ -115,6 +115,17 @@ if ($Suite -in @('functional', 'all')) {
         )
         if ($code -ne 0) { $failed += 1 }
 
+        # 测试角色独立补盲（REQ-20261214-001 test_design）：目录一律由 pwsh 预建
+        # （受沙箱限制 Python 不能建目录），种子目录与探针目录见 tests/independent/ 各脚本头注释。
+        foreach ($offset in @(10, 11, 12, 13)) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $recordsRoot "$($seedBase + $offset)") -ErrorAction SilentlyContinue | Out-Null
+        }
+        $probeRoot = Join-Path $checkData 'probe'
+        foreach ($name in @('424242', '515151', 'records')) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $probeRoot $name) -ErrorAction SilentlyContinue | Out-Null
+        }
+        $env:RIMJ_PROBE_DIR = $probeRoot
+
         # 批次 6：真实监听 + 真实 socket 的 WS Upgrade 串联（含 /healthz 的 invariant_seq）。
         $env:RIMJ_RECORDS_DIR = $recordsRoot
         $code = Invoke-Step -Label 'serve-smoke' -Command 'python' -Arguments @(
@@ -133,6 +144,25 @@ if ($Suite -in @('functional', 'all')) {
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\integration\snapshot_replay_case.py')
         )
         if ($code -ne 0) { $failed += 1 }
+
+        # 测试角色独立补盲（test_design）：桥接字段语义 / 视图契约互认 / WS 边界用例 /
+        # 复盘 HTTP 逐字段与越界 / 会话流与座位类型接线 / 前端观战条接线 / 可观测性与隐私。
+        # 每个脚本内部逐条用例独立留证；一条失败不遮蔽其余用例。
+        foreach ($script in @(
+            'independent\bridge_contract_checks.py',
+            'independent\ws_e2e_checks.py',
+            'independent\replay_http_checks.py',
+            'independent\session_flow_checks.py',
+            'independent\web_wiring_checks.py',
+            'independent\artifact_gap_checks.py',
+            'independent\observability_checks.py'
+        )) {
+            $label = 'indep-' + [System.IO.Path]::GetFileNameWithoutExtension($script)
+            $code = Invoke-Step -Label $label -Command 'python' -Arguments @(
+                '-X', 'utf8', '-B', (Join-Path $RepoRoot ('tests\' + $script))
+            )
+            if ($code -ne 0) { $failed += 1 }
+        }
     }
 }
 

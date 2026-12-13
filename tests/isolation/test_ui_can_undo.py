@@ -1,4 +1,11 @@
-"""U1 界面信息边界：can_undo 恒 False、无撤销入口（REQ-603）。"""
+"""界面附加项：can_undo 恒 False、无撤销入口（REQ-304）。
+
+**编号纪律（F-055）**：本文件不承担澄清件 U1~U6 的任何编号——U 系列的定义载体是
+`test_u1_player_payload_boundary.py` / `test_u2_follow_masking.py` /
+`test_u3_godmode_submit_rejected.py` / `test_u4_replay_step_view.py` /
+`test_u5_illegal_action_state.py` / `test_u6_no_engine_refs.py`。
+本文件按内容命名（随本次提交重命名为 `test_ui_can_undo.py`）。
+"""
 
 import os
 import sys
