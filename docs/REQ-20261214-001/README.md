@@ -17,6 +17,7 @@
 | `feasibility.md` | 可行性评估 |
 | `reviews/clarification_review-r1.md` | 评审记录 |
 | `reviews/clarification_review-r2.md` | 评审记录 |
+| `reviews/clarification_review-r3.md` | 评审记录 |
 
 ## 版本说明
 
