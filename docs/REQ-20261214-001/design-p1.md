@@ -4,11 +4,12 @@
 - 阶段：design_p1（第一阶段设计）
 - 作者：req-designer-p1
 - 输入：`clarification.md`（43 条 REQ，9 组；§4 范围外 21 条；§7 NFR 16 类；§8 技术栈冻结口径含 7 行偏离表）、`feasibility.md`（有条件可行 + C1~C10）
-- 技术栈来源：澄清件 §8（需求提出人确认，Q-001 = B）。**本设计不引入未经评审的偏离**：D-3、D-4 两项已由 design_p1_review r1 评审确认（见 §11），不存在未登记的偏离项
+- 技术栈来源：澄清件 §8（需求提出人确认，Q-001 = B）。**本设计不引入未经评审的偏离**：D-3、D-4 两项已由 design_p1_review **r2** 评审确认（见 §11），不存在未登记的偏离项
 - 规模：43 FP / 68 TP，REQ 覆盖率 43/43
 - 关联：`feasibility.md` §4 的 5 项未实测已转为本设计的 5 条设计假设（§1.4）
 - 范围外承接：见 §12（逐条声明澄清件 §4 的 21 项与 §10.1 各角度不做项）
-- 版本：v2（评审 r1 闭环版，F-008~F-020 共 13 条全部处理；v1 为首次提交版）
+- 真人裁决：**ESC-001**（恢复每步全量校验 I1~I6，不降频、不改 REQ-105 措辞）、**ESC-002**（移除自行新增的「真人断线自动摸切」规则）——均已落入本文件（§1.5、§5.1、§5.2.1、§6.1、§6.2、§11）
+- 版本：v3（第 2 轮评审闭环版：ESC-001/ESC-002 裁决落地 + F-021/F-022/F-023/F-024/F-025 闭环；v2 为第 1 轮闭环版）
 
 ---
 
@@ -48,13 +49,13 @@
 
 | 澄清件度量 | 本设计的落地承诺 | 落点 |
 |---|---|---|
-| 引擎层稳定性：万局 0 失败、单局 <2ms | 复用 `engine_stress.rs` 的驱动算法，扩到 10000 局，`--release` 进程内直连；<2ms 以**轻量档校验**计数（见 §7.2 第 8 条），全量档不计入该均值 | FP-004 → TP-004 |
+| 引擎层稳定性：万局 0 失败、单局 <2ms | 复用 `engine_stress.rs` 的驱动算法，扩到 10000 局，`--release` 进程内直连；**每次状态迁移后执行 I1~I6 全量校验**（REQ-105 字面，见 §7.2 第 8 条），计时口径包含该开销；若实测超 2ms，按 §1.5 提请重裁 Q-006，设计阶段不放宽 | FP-004 → TP-004；FP-005 → TP-005、TP-006 |
 | 会话/服务层：千局 0 失败、P95 <50ms（含桥接，不含网络） | 桥接常驻单进程 + 单行 JSONL + 视图按需 + 记录异步落盘（§7.2 九条硬约束，含逐项预算） | FP-039 → TP-058 |
 | 链路 100 局 0 失败 | 客户端脚本直连本机 WS 跑完整局 | FP-039 → TP-059 |
 | 判定一致性 100% | `verify/vendor/mahjong` 2.3.0 复算冻结 golden + 抽样 ≥200 例双向比对 | FP-035 / FP-036 → TP-054 / TP-055 |
 | 可复现性：重放 100 次字节级一致 | 引擎 SHA-256 语义指纹（复用 `record::fingerprint`）+ 同 `(seed, rules, actions)` 重放 | FP-003 → TP-003 |
 | 信息隔离 V1~V5 + U1~U6 | 投影只在 Rust 侧用 `EventTracker::for_seat` / `project_state` 生成；字段白名单常量 + 分层 import 断言；U2/V5 的 UI 级断言经 `web/selftest.html` 输出 JSON 结果 | FP-013 / FP-014 / FP-027 / **FP-031（U2）** / **FP-033（U4）** → TP-019~023、TP-043、**TP-049**、**TP-051** |
-| 真人可用性：浏览器内打完一局 | 9 分区 + 快捷键 `1~9/r/Enter/Space` + 破坏性动作二次确认；UI 级可判定项（分区不重叠、快捷键、亮度值）由自检页输出 JSON，整局实打由人工走查 | FP-025 / FP-026 / FP-028 / FP-030 → TP-041 / TP-042 / TP-044 / **TP-046（人工实打一局）** |
+| 真人可用性：浏览器内打完一局 | 9 分区 + 快捷键 `1~9/r/Enter/Space` + 破坏性动作二次确认；UI 级可判定项（分区不重叠、快捷键、底色）由自检页输出 JSON，整局实打由人工走查 | FP-025 / FP-026 / FP-028 / FP-030 → TP-041 / TP-042 / TP-044 / **TP-046（人工实打一局）** |
 
 ### 1.2 对 feasibility C1~C10 的设计响应
 
@@ -77,9 +78,10 @@
 2. **投影是唯一出口**：界面与服务层永远拿不到引擎内部对象，只能拿 `PlayerViewV1`/`GodViewV1` 的 JSON（§3.2 依赖方向）。
 3. **窗口推进以回执为准**：每次提交后用引擎返回的 `next` 重新计算 pending，绝不缓存 pending（R16 风险的根治点，§5.1 W3 规则）。
 4. **Locked 不是错误**：`Locked` 表示"本座位回答已锁定、窗口尚未结算"，必须重回外层循环而非中断对局（§5.1）。
-5. **记录不可丢**：REQ-901 为 P0「每局 100% 产出且任意一局可完整复盘」，因此记录写失败必须**中止**，不存在"降级为不可复盘"的中间态（F-009）。
-6. **不自愈**：不做崩溃自愈（澄清件 §10.1 ANG-05），故障后由人工重启，启动时按快照恢复（REQ-902 口径，F-010）。
+5. **记录不可丢**：REQ-901 为 P0「每局 100% 产出且任意一局可完整复盘」，因此记录写失败必须**中止**，不存在"降级为不可复盘"的中间态。
+6. **不自愈**：不做崩溃自愈（澄清件 §10.1 ANG-05），故障后由人工重启，启动时按快照恢复（REQ-902 口径）。
 7. **持久化不与延迟预算争路**：记录/快照异步写、批量 flush；提交热路径不做 fsync（§7.2）。
+8. **不自行加严也不自行放宽澄清件口径**：设计可以细化实现方式，但不得修改 REQ 的判据文字；实例见 ESC-001（每步全量校验）与 ESC-002（不新增断线阈值）。
 
 ### 1.4 设计假设与开发首件验证点（feasibility §4 的 5 项未实测）
 
@@ -92,6 +94,18 @@
 | A-3 | `vendor/riichi-mahjong.tar.gz` 的 SHA-256 与源码树指纹可计算并复算一致（对应 C5） | 引擎锁定证据缺一项（不影响功能） | M0：跑 `scripts/hash_vendor.py`，产物写入 `docs/REQ-20261214-001/vendor-lock.md` 并注明"main 快照、未钉 commit" | 用 Python 标准库替代 PowerShell；两条都不可用时降级为"仅 `Cargo.lock` + `src/**` 文件清单 + mtime"，并在文档显著标注该局限 |
 | A-4 | `github.com:443` 不通 / `codeload` 可达性 | 不影响本设计（全部 path 依赖 + 离线 vendor） | M0：记录一次探测输出 | 无需回退：设计保证零网络依赖（C3） |
 | A-5 | 运行时版本字符串为 Python 3.12 / Rust 1.100.1 | 仅体现在版本日志 | M0：`config.py` 启动打印 `sys.version`，桥接启动打印 `rustc --version` | 非阻断：版本不符时启动日志告警并继续；若 Python < 3.12 导致语法/库不可用则启动失败并提示 |
+| A-6 | 每步执行 I1~I6 全量校验后，单局仍可满足 Q-006 的 2ms 均值门槛 | 若超支，引擎层门槛需由提出人重新裁定（见 §1.5） | M0/M5：万局压测同时输出 I1~I6 **逐项耗时**与总均值/P95 | 设计侧**不得自行放宽**；只能按 §1.5 提交实测数据提请重裁 |
+
+### 1.5 【ESC-001 裁决落地】每步全量校验与 <2ms 门槛的关系
+
+**裁决内容（ESC-001 = A）**：恢复每步全量校验 I1~I6，不降频、不改 REQ-105 措辞；移除原有的分级校验划分与抽样参数；若开发阶段实测单局确实超过 Q-006 的 2ms 门槛，须带实测数据单独提请需求提出人重新裁定，**不得在设计阶段自行放宽**；Q-006 的三档门槛本身不变。
+
+据此本设计的口径（与 REQ-105 字面一致）：
+
+1. **每次状态迁移后执行 I1~I6 全部六项**：I1 点数守恒、I2 牌数 136、I3 每种牌 ≤4、I4 手牌张数符合阶段、I5 副露结构合法、I6 无非法状态组合。**不降频、不抽样、不分级**。
+2. 引擎层「单局 <2ms」的计时口径**包含**上述每步全量校验的开销。
+3. **风险与处置（写入设计，不只是口头）**：每步全量校验可能使单局耗时超过 2ms。若开发阶段实测确认超支，**必须带实测数据（局数、均值、P95、I1~I6 逐项耗时）单独提请需求提出人重新裁定 Q-006**；设计阶段与开发阶段均**不得自行放宽**（不得降频、不得抽样、不得把校验移出计时口径）。Q-006 的三档门槛保持不变。
+4. 若需要修改 REQ-105 的校验频度文字，属于范围变更，必须走 `req_change`，不得由设计或开发单方决定。
 
 ---
 
@@ -106,14 +120,14 @@
 | FP-001 | 引擎自带测试基线 | REQ-102 | P0 | 以 `--all-features` 跑引擎自带测试作为判定正确性基线 | `cargo +stable-x86_64-pc-windows-gnu test --all-features` 输出 271 passed / 0 failed，退出码 0，日志留档 |
 | FP-002 | B01 基准四用例回归 | REQ-101 | P0 | majsoul 预设下用固定牌山跑 B01 四用例并与期望精确比对 | 4 例番/符/点全部精确匹配（子家 8000、亲家 12000、自摸 3000/6000、2000/4000），0 偏差 |
 | FP-003 | 同种子确定性重放 | REQ-103 | P0 | 固定 `(seed, rules, actions)` 重放 100 次比对每局末状态 SHA-256 指纹 | 100 次指纹完全一致，0 次不一致 |
-| FP-004 | 引擎层万局压测 | REQ-104 | P0 | 进程内直连引擎跑 10000 局，统计失败数与均值 | 0 失败，均值 <2ms/局（以轻量档校验计数），输出局数/均值/耗时 |
-| FP-005 | 每步不变量校验 I1~I6 | REQ-105 | P1 | 分级校验：轻量档（I1~I4，O(1) 计数）每步执行；全量档（I1~I6，含 I5 副露结构 / I6 非法组合）每局末 + 每 64 步抽检执行 | 万局跑完后两档断言合计 0 次失败；注入越界操作时断言失败（证明校验生效）；<2ms 均值只由轻量档决定（详见 §7.2 第 8 条） |
+| FP-004 | 引擎层万局压测 | REQ-104 | P0 | 进程内直连引擎跑 10000 局，统计失败数与均值；**计时口径包含每步 I1~I6 全量校验开销**（REQ-105 字面） | 0 失败；单局均值 <2ms；输出局数/均值/P50/P95 与 I1~I6 逐项耗时；若超支按 §1.5 带数据提请重裁，不在设计阶段放宽 |
+| FP-005 | 每步不变量校验 I1~I6 | REQ-105 | P1 | **每次状态迁移后执行 I1~I6 全部六项**（不降频、不抽样、不分级） | ①每步校验执行次数 == 状态迁移次数（万局累计相等）；②万局 0 次断言失败；③对 I1~I6 六项各至少一例越界注入均在**当步**触发断言失败（见 TP-006） |
 | FP-006 | 种子牌山生成与固定牌山注入 | REQ-201 | P0 | 同 seed 生成同牌山；可注入固定牌序列复现走向；seed 写入对局元数据 | 同 seed 两次牌山逐元素相同；`from_tile_sequence` 注入后可精确复现指定局；`meta.json` 含 seed |
 | FP-007 | 窗口循环三类返回处理 | REQ-202 | P0 | `AwaitWall` 送牌山、`Choose` 按 pending 遍历、`Locked` 立即重回 `next()` | 三类返回各按 §5.1 W1~W3 规则处理；随机策略连跑 500 局 0 失败 |
 | FP-008 | 多座位同窗口全响应与仲裁 | REQ-203 | P0 | 对 `pending` 中每个 true 座位取 options 并提交；双响/三响仲裁结果与**从预设读出的取值**一致 | 双响/三响局面下两/三座位都收到窗口；仲裁结果 == 所加载预设的 `play.ron` / `play.abortive_draw.triple_ron` 语义（**不硬编码结论**，见 TP-012） |
 | FP-009 | 非法动作拒绝与降级 | REQ-204 | P0 | 非法动作 → 记录错误码 → 重试一次 → 再失败取 options 首个合法项；全过程局面不变 | 前后状态指纹一致；错误码可观测；降级后对局继续 |
 | FP-010 | 超时分档与默认动作 | REQ-205 | P1 | 机器座位 3s、真人座位 300s（270s 先提示）；超时自动摸切/Pass | 超时后自动提交且对局不中断；真人收到提示事件 |
-| FP-011 | 断线重连恢复对局 | REQ-206 | P0 | 凭令牌重连后恢复手牌/副露/牌河/点数/可行动作集；断线阈值 60s | 断线 ≤60s 重连逐字段一致；>60s 自动摸切继续；两者都不丢局面 |
+| FP-011 | 断线重连恢复对局 | REQ-206 | P0 | 凭令牌重连后恢复手牌/副露/牌河/点数/可行动作集；**不另设断线阈值**，重连有效窗口与 REQ-205 的真人 300s 决策窗口一致（ESC-002） | 300s 决策窗口内重连：逐字段与断线前一致且可继续打到终局；到点后按 W5 自动摸切、对局继续；超窗后重连只重发当前视图、旧窗口动作被拒（`STALE_WINDOW`）；**不引入座位接管** |
 | FP-012 | PlayerViewV1 版本化输出 | REQ-301 | P0 | 每次动作后向对应座位下发**22 个字段**（与冻结 REQ-301 逐名一致）的版本化视图：`schema_version, seat, round_wind, seat_wind, round_no, honba, kyotaku, scores, wall_remaining, hand, drawn, melds, furiten, riichi, discards, melds_public, riichi_flags, ippatsu_flags, dora_indicators, turn, phase, legal` | 字段集合与上述 22 名白名单**双向完全相等**（不缺不多）、`schema_version=1`、可序列化 |
 | FP-013 | 隔离断言 V1~V5 | REQ-302 | P0 | 五项泄漏用例自动化 | V1~V5 全通过，0 泄漏 |
 | FP-014 | 投影由引擎承担 | REQ-303 | P0 | 用 `EventTracker::for_seat` / `SeatObservation` 生成视图，禁止手工遍历内部状态删字段 | 代码评审确认无手工删字段实现；投影模块不引用 `GameState` 遍历 |
@@ -139,7 +153,7 @@
 | FP-034 | 复盘时间轴 | REQ-704 | P1 | `◀◀ ◀ [n / N] ▶ ▶▶` 四控件 | 步进/首末跳转正确；边界按钮禁用 |
 | FP-035 | B02~B14 golden 冻结 | REQ-801 | P0 | 用 mahjong 2.3.0 复算番/符/点写入 golden 并纳入自动回归 | golden 文件生成；引擎输出与 golden 逐例相等，0 偏差 |
 | FP-036 | 抽样比对一致率 | REQ-802 | P0 | ≥200 例（立直/副露/七对/国士/流局罚符）双向比对 | 番/符/点三项一致率 100% |
-| FP-037 | 会话层不变量再校验 | REQ-803 | P1 | 会话层跑局时再次校验 I1~I5 | 千局 0 断言失败 |
+| FP-037 | 会话层不变量再校验 | REQ-803 | P1 | 会话层跑局时再次校验 I1~I5（每步执行，与 REQ-105 同口径） | 千局 0 断言失败；校验执行次数与迁移次数一致 |
 | FP-038 | 一致性用例可独立交付 | REQ-804 | P1 | 固定牌山+期望合法动作集、非法动作+期望错误码用例集可脱离服务端运行 | 独立命令退出码 0，接入方可直接自测 |
 | FP-039 | 会话层与链路层压测 | REQ-805 | P0 | 会话层 1000 局、链路 100 局 | 会话层 0 失败且 P95 <50ms；链路 0 失败 |
 | FP-040 | 每局记录落盘 | REQ-901 | P0 | 每局产出 JSONL 事件流 + 结算 JSON + seed + 预设名；**记录写失败即中止该局**（不降级、不允许"可玩但不可复盘"） | `data/records/<seed>/` 三件齐全；任取一局可完整复盘；写失败时会话转 `Failed`、非 0 退出、无半更新 |
@@ -179,13 +193,13 @@ D:\majiang\
 ├─ src\rimj\                      # Python 包（仅标准库）
 │  ├─ main.py / config.py / telemetry\        # 入口、参数、日志阶段标记
 │  ├─ contracts\{messages,errors,view_schema}.py   # 帧契约、错误码、PlayerViewV1 22 字段白名单
-│  ├─ bridge\{client,lifecycle}.py                 # 行协议 + 子进程启停/健康检查（**不做自动重启**，见 F-010）
+│  ├─ bridge\{client,lifecycle}.py                 # 行协议 + 子进程启停/健康检查（**不做自动重启**）
 │  ├─ session\{match,window,seats,timers,recovery}.py   # ★ 会话层：窗口循环、仲裁、超时、断线、恢复
 │  ├─ view\{ui_model,spectator,masking}.py         # ★ 视图层：UIModel 附加项、观战视图、遮蔽占位
 │  ├─ server\{http_static,ws_frame,ws_server,router,auth}.py  # ★ 服务层：静态 + RFC6455 + 路由（含 /replay/*）+ 鉴权
 │  ├─ bots\{random_bot,heuristic_bot,external,registry}.py   # ★ 机器座位
 │  ├─ records\{writer,reader,replay,privacy}.py    # 落盘（flush 失败即终止）/复盘读取/隐私扫描
-│  ├─ invariants\{checks,fingerprint}.py           # 轻量档 I1~I4 + 全量档 I1~I6 + 指纹
+│  ├─ invariants\{checks,fingerprint}.py           # 每步 I1~I6 全量校验 + 执行计数 + 指纹
 │  └─ __init__.py
 ├─ web\                           # 纯静态前端（无框架、CSS 画牌）
 │  ├─ index.html / app.js / board.js / tiles.css / layout.css
@@ -219,7 +233,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | MOD-06 | `rimj.bots` | 随机/启发式/外部子进程三种决策方 | MOD-02、MOD-08 | MOD-04（不得看他人视图） | FP-021~023 |
 | MOD-07 | `rimj.records` | 落盘布局、复盘读回、隐私白名单扫描 | MOD-08、MOD-09 | MOD-02（记录行由桥接产出） | FP-033~034、FP-040、FP-043 |
 | MOD-08 | `rimj.contracts` | 帧契约、错误码表、`PlayerViewV1` 22 字段白名单、schema 版本 | stdlib | 其余全部（叶子模块） | FP-012、FP-020、FP-043 |
-| MOD-09 | `rimj.invariants` | 轻量档 I1~I4 / 全量档 I1~I6 校验、指纹比对 | MOD-08 | MOD-02/03 | FP-005、FP-037 |
+| MOD-09 | `rimj.invariants` | **每步 I1~I6 全量校验**、执行计数、指纹比对 | MOD-08 | MOD-02/03 | FP-005、FP-037 |
 | MOD-10 | `web/` | 9 分区布局、CSS 画牌、交互、观战条、时间轴、自检页 | 仅 WS/HTTP 契约（JSON） | 任何 Python/Rust 概念名 | FP-025~031、FP-034 |
 | MOD-11 | `scripts/` + `.build/` | 环境固化、构建、压测、哈希锁定 | `req_verify` 命令 | 业务模块 | FP-001、FP-016、FP-039 |
 | MOD-12 | `rimj.main/config/telemetry` | 参数、路径、阶段日志、启动自检 | 全部（组装方） | — | FP-016、FP-042 |
@@ -240,7 +254,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 - **受影响调用方：无**（无既有业务代码）。
 - **受影响既有测试**：`vendor` 271 项测试**不修改**，作为 REQ-102 基线被"继承"；`verify/python/t2_fixed.py` 需小幅扩展（见 §4.1）；`verify/python/t4_flow.py` 不动；`verify/README.md` 有过期表述需人工更新（不构成自动回归）。
-- **需回归的既有用例**：REQ-101/102/103/104/105（引擎基线五条）——它们是"引擎快照未变"的守门人，任何构建配置变更（目标三元组、features、target-dir）都必须重跑。
+- **需回归的既有用例**：REQ-101/102/103/104/105（引擎基线五条）——它们是"引擎快照未变 + 校验强度未变"的守门人，任何构建配置变更（目标三元组、features、target-dir）或校验项变更都必须重跑。
 
 ### 3.4 使用的工具与回退说明
 
@@ -263,7 +277,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | 快照恢复 | `src/engine/flow.rs:37-43`（`from_state` + `validate_snapshot_fields`）；`state.rs:97-111`（`SnapshotError`） |
 | mjai 事件与编解码 | `src/mjai.rs:18-104`（`Event`）、`:255`（`encode_jsonl`）、`:296`（`filter_for_seat`） |
 | 外部决策方接口形态 | `src/mortal/process.rs:35`（`MortalBackend`）、`:56-67`（`MortalProcessConfig` 含 `ReplyMode`/`reply_timeout`） |
-| **majsoul 预设的仲裁取值（F-018 依据）** | `src/rules/presets.rs:203-217`（`MAJSOUL_PLAY`，其中 `:204` `ron: RonClaims::Multiple`、`:217` `abortive_draw: MAJSOUL_ABORTIVE_DRAWS`）；`:160-166`（`MAJSOUL_ABORTIVE_DRAWS`，其中 `:165` `triple_ron: false`）；`:444,453`（`GameConfig::majsoul` 使用 `MAJSOUL_PLAY`）；`:1027` 表驱动测试确认 `triple_ron: matches!(name, "tenhou" \| "riichi_city")`，majsoul 不在其中 |
+| majsoul 预设的仲裁取值 | `src/rules/presets.rs:203-217`（`MAJSOUL_PLAY`，其中 `:204` `ron: RonClaims::Multiple`、`:217` `abortive_draw: MAJSOUL_ABORTIVE_DRAWS`）；`:160-166`（`MAJSOUL_ABORTIVE_DRAWS`，其中 `:165` `triple_ron: false`）；`:444,453`；`:1027` 表驱动测试 `triple_ron: matches!(name, "tenhou" \| "riichi_city")` |
 | runner 两阶段持久化契约 | `src/runner/README.md:5,58-68`；`src/runner/store.rs:68,96`（`RecordStore`/`RecordWriter`） |
 | 既有驱动循环（含 Locked break） | `vendor/riichi-mahjong/examples/engine_stress.rs:44-111`，尤其 `:94-103` |
 | 旧工作区 TMP 结论（不可继承） | `verify/README.md:87,93` |
@@ -281,14 +295,14 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | 窗口驱动主循环 | `vendor/riichi-mahjong/examples/engine_stress.rs:44-111`（`play()`） | **复用（算法）+ 改造（语言与位置）** | 算法搬到 `rimj.session.match` + `engine-bridge/src/driver.rs`；保留 `AwaitWall→Wall→Choose→pending 遍历→Locked 立即 break` 骨架；步数上限 50000 保留；指纹由 `format!("{:?}", state)` 改为 SHA-256（复用 `record::fingerprint`）；错误由 `Result<_, String>` 改为结构化错误码 | 兼容：不改引擎；回归范围 = REQ-202（500 局）、REQ-805（1000 局）。**禁止**在 vendor 下新增等价入口，改在 `engine-bridge/examples/` 重建 |
 | 引擎原语调用（next/submit/options） | `src/engine/flow.rs:49-68`、`src/engine/query.rs:28-49` | **复用（原样）** | 无 | 兼容：只读调用 |
 | 单座位投影 | `EventTracker::for_seat`（`tracker.rs:279`）+ `project_state`/`SeatObservation`（`projection.rs:209,142`） | **复用（核心）** | 桥接侧把 `TrackedRound/TrackedPlayer` 组装为 `PlayerViewV1`（22 字段白名单在 `contracts/view_schema.py`） | 兼容：不改引擎；回归 = V1~V3 断言（TP-019~021） |
-| mjai 事件编解码 | `src/mjai.rs:18-104,255,296` | **复用** | 桥接信封（D-4，已评审确认）：事件行保持 mjai 词表原样，另加 `view/step/snapshot` 信封行 | 兼容：mjai 字段名不改（澄清件 §4 明确禁止改 mjai 字段名） |
+| mjai 事件编解码 | `src/mjai.rs:18-104,255,296` | **复用** | 桥接信封（D-4，已评审确认 r2）：事件行保持 mjai 词表原样，另加 `view/step/snapshot` 信封行 | 兼容：mjai 字段名不改（澄清件 §4 明确禁止改 mjai 字段名） |
 | SHA-256 语义指纹 | `src/record/fingerprint.rs:75` | **复用** | 用于 REQ-103 重放比对与 REQ-902 恢复校验 | 兼容：只读调用 |
 | 记录 JSONL 编解码 | `src/record/codec.rs:68`（`encode_jsonl`）、`record/mod.rs:11-24` 导出面 | **复用** | 桥接只产出记录行，目录布局/隐私扫描/复盘读取由 `rimj.records` 负责；**flush 失败即判定记录失败并终止该局**（不降级） | 兼容：不改格式；回归 = REQ-901（TP-060/TP-068） |
 | 引擎快照恢复 | `Engine::from_state`（`flow.rs:37`）+ `SnapshotError`（`state.rs:97`） | **复用** | 快照文件布局、`commit_seq`、原子替换由 Python 定义；**只用于人工重启后的恢复，不用于自动自愈** | 兼容：回归 = REQ-902（TP-061） |
-| runner 每消息两阶段持久化 | `src/runner/README.md:5,58-68`；`store.rs:68,96` | **不直接复用（已评审确认，D-3）** | — | **理由**：其契约要求"收到消息即 durable append、处理结果再 durable append"，即每消息两次同步落盘；按本机典型 100~150 次提交/局，会引入约 200~300 次同步写，与 Q-006 的"会话层 P95 <50ms/局"直接冲突；且澄清件把持久化边界限定为"单步失败必回滚、不留半更新"+"凭快照 + 记录恢复最近一致窗口"（§4 范围外第 18 条），runner 的 WAL 语义**超出需求**。保留升级路径 |
+| runner 每消息两阶段持久化 | `src/runner/README.md:5,58-68`；`store.rs:68,96` | **不直接复用（已评审确认 r2，D-3）** | — | **理由**：其契约要求"收到消息即 durable append、处理结果再 durable append"，即每消息两次同步落盘；按本机典型 100~150 次提交/局，会引入约 200~300 次同步写，与 Q-006 的"会话层 P95 <50ms/局"直接冲突；且澄清件把持久化边界限定为"单步失败必回滚、不留半更新"+"凭快照 + 记录恢复最近一致窗口"（§4 范围外第 18 条），runner 的 WAL 语义**超出需求**。保留升级路径 |
 | 外部决策方（mjai stdio）适配 | `src/mortal/process.rs:35,56-67` | **借鉴接口形态，Python 侧重实现** | 照抄其设计要点：`ReplyMode`（每条事件回/仅提示回）、`reply_timeout`、子进程崩溃即座位故障；`rimj.bots.external` 用 `subprocess` + 行协议实现 | **为何不能直接复用**：它是 Rust `async` trait（依赖 tokio），Python 无法直接调用；且澄清件要求会话/服务层仅标准库，未要求引入 tokio 进程模型 |
 | B01 基准四用例 | `vendor/riichi-mahjong/examples/b01.rs:52-60` | **复用 + 改造** | 预设由 `tenhou` 改为 `majsoul`（Q-002 取代计划书 §4.4）；输出改为"期望值断言"（子家/亲家分别断言）；在 `engine-bridge/examples/b01_majsoul.rs` 重建 | 兼容：不改 vendor；回归 = REQ-101（TP-002） |
-| 引擎万局压测 | `engine_stress.rs:117-166`（`main`） | **复用 + 改造** | 500 → 10000 局；输出失败数/均值/P50；指纹改 SHA-256；**校验分级**：<2ms 只统计轻量档，全量档单独计数（§7.2 第 8 条）；统计口径排除进程启动 | 兼容；回归 = REQ-104 + REQ-105（TP-004/TP-005） |
+| 引擎万局压测 | `engine_stress.rs:117-166`（`main`） | **复用 + 改造** | 500 → 10000 局；输出失败数/均值/P50/P95 与 **I1~I6 逐项耗时**；指纹改 SHA-256；**每步执行 I1~I6 全量校验并计入计时**（REQ-105 字面，ESC-001）；统计口径排除进程启动 | 兼容；回归 = REQ-104 + REQ-105（TP-004/TP-005/TP-006）。若均值超 2ms，按 §1.5 带数据提请重裁，不在设计/开发阶段放宽 |
 | mahjong 2.3.0 复算 | `verify/python/t2_fixed.py` | **复用（作为 golden 生成器）** | 追加 JSON 输出到 `data/golden/`；去掉 pyriichi 分支（不进生产/不作基准）；保留原文本输出 | 兼容：原输出不变；回归 = REQ-801/802（TP-054/055）。无网络依赖（C6） |
 | pyriichi 流程压测 | `verify/python/t4_flow.py` | **不复用** | — | 理由：①pyriichi 牌山注入失败（`verify/README.md:74` 明确记载），不能满足 REQ-201 的可注入要求；②3.7s/局，与三档压测无关；③非生产库，且末行会写不存在的 `verify/results/`（feasibility F9）。仅作历史证据保留 |
 | 观测接口探测 | `vendor/riichi-mahjong/examples/verify_extra.rs:49-61` | **复用为冒烟** | 作为 REQ-303 的"投影入口可用"冒烟（`for_seat` 可用性） | 兼容；回归 = REQ-303（TP-024） |
@@ -301,7 +315,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 1. **兼容**：引擎调用全部走公开 API（`Engine`/`EventTracker`/`record::*`/`mjai::*`），不改 vendor 一行；mjai 字段名不改；`PlayerViewV1` 只支持 v1（不做向后兼容，澄清件 ANG-11）。
 2. **不兼容（仅文档级）**：`verify/README.md` 的 TMP 旧工作区段落与两处不存在文件描述需改写；不影响任何自动测试。
 3. **回归清单（每轮构建必跑）**：**REQ-101、REQ-102、REQ-103、REQ-104、REQ-105**（引擎基线五条）→ "引擎快照 + 构建配置 + 校验强度未漂移"的证据；REQ-202（500 局）→ `Locked` 处理未退化；`rimj` 侧分层断言与 V/U 用例全量。
-4. **回归触发条件**：改 `features`、改目标三元组、改 `CARGO_TARGET_DIR`、改预设（`majsoul`）、改校验分档参数（每 N 步抽检的 N）、升级引擎快照——任一发生必须重跑上述清单并在 `req_verify` 留证。
+4. **回归触发条件**：改 `features`、改目标三元组、改 `CARGO_TARGET_DIR`、改预设（`majsoul`）、**改 I1~I6 校验项集合（任何增删都视为 REQ-105 口径变更，须走变更流程）**、升级引擎快照——任一发生必须重跑上述清单并在 `req_verify` 留证。
 
 ---
 
@@ -313,9 +327,9 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 1. `scripts/serve.ps1 -Port 8765 -Seed 20261214 -Preset majsoul -Players human,random,random,random` → `rimj.main` 解析参数 → 启动（或复用）`engine-bridge` 子进程 → 打印 `[env] link target = gnu` / `[engine] riichi-mahjong 0.1.0` / `[session] seed=… preset=majsoul` / `[server] listening on http://127.0.0.1:8765` / `[records] D:\majiang\data\records\20261214\`（与澄清件 §6.3 输出逐行对应）。
 2. 会话层请求桥接 `new(seed, preset, seats)` → 桥接建引擎 → 返回 `AwaitWall{window_id}`。
-3. 会话层按 `wall_from_seed(seed, mode)` 生成牌山 → `submit Wall` → 返回首个 `Choose{pending}`（首发配牌 + 第 1 巡摸牌）。
+3. 会话层按 `wall_from_seed(seed, mode)` 生成牌山 → `submit Wall` → 返回首个 `Choose{pending}`（首发配牌 + 第 1 巡摸牌）；**每一步之后执行 I1~I6 全量校验**（MOD-09），校验失败即判该步失败并按 §6.1 处理。
 4. 浏览器建连 → 服务层下发首帧 `view`（`PlayerViewV1` 22 字段）+ `options`（`UIModel.legal_actions`）。
-5. 真人提交 → `rimj.server` 校验（令牌、窗口号、类型）→ `rimj.session` 提交桥接 → 桥接 `submit Choose` → 回执 `{status, changes, next, views}` → 会话层广播 `event`、给相关座位下发新 `view`/`options`。
+5. 真人提交 → `rimj.server` 校验（令牌、窗口号、类型）→ `rimj.session` 提交桥接 → 桥接 `submit Choose` → 回执 `{status, changes, next, views, invariant}` → 会话层广播 `event`、给相关座位下发新 `view`/`options`。
 6. 窗口推进直至 `Finished` / 局末 → 写结算 → 判定连庄/进庄/终局 → 下一局或终局。
 
 **历史局打开流程（REQ-703）**：浏览器 `GET /replay/list` 取历史清单 → 选择 seed → `GET /replay/<seed>` 取该局只读数据 → 前端进入复盘（游标机见 §5.2.3）；seed 不存在或记录不完整时返回 `REPLAY_NOT_FOUND`，界面提示"该局记录不存在或不完整"。
@@ -338,15 +352,16 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 - **非法动作**：引擎回 `Rejected(IllegalChoice)` → 走 W4 → 下行 `error{code:ILLEGAL_ACTION}`；局面不变；允许一次重试。
 - **过期窗口号**：服务层比对当前 `window` 后拒绝 → 下行 `error{code:STALE_WINDOW}`；界面提示"操作已过期，已刷新"；局面不变。
 - **超时**：`rimj.session.timers` 触发 W5 → 收到 `event` 与提示，对局继续，不卡死。
-- **真人断线**：进入 `Paused`（冻结计时）；≤60s 内重连即恢复，>60s 按 W5 自动摸切继续（阈值见 §6.2）。
+- **真人断线**：进入 `Paused`（仅停止向该连接下发，**不另设断线计时器**）；真人座位仍按 REQ-205 的 300s 决策计时（270s 先提示），到点按 W5 自动摸切；**300s 未到期前重连即恢复**，超窗后重连只重发当前视图、旧窗口动作被拒（`STALE_WINDOW`）；**不引入座位接管**（ESC-002）。
 - **上帝视角后提交**：会话层 `seat_locked_by_godmode` 锁 → `error{code:GOD_MODE_SEATED}`；座位区只读；本局不可切回。
 - **回放跳转不一致**：`rimj.records.replay` 校验失败 → 界面显式告警并停在该步，**不得静默展示**。
 - **回放目标不存在**：`GET /replay/<seed>` 记录缺失 → `404 + REPLAY_NOT_FOUND`，界面提示，不进入复盘。
 - **畸形 WS 帧**：`ws_frame` 返回关闭码（1002/1007/1009）；本协议收到二进制负载回 1003 → 进程不退出，其他连接不受影响。
 - **端口占用**：`rimj.server` 绑定失败 → 打印换端口提示，退出码非 0。
-- **外部决策子进程异常**：`rimj.bots.external` 捕获退出 → 座位接管（`B5 TookOver`）→ 其他座位继续、主进程不退出、记录一条故障事件。
+- **外部决策子进程异常**：`rimj.bots.external` 捕获退出 → 座位接管（`B5 TookOver`）→ 其他座位继续、主进程不退出、记录一条故障事件（**仅限外部子进程座位；真人座位不适用**）。
 - **桥接进程异常退出**：`rimj.bridge` 读到 EOF/心跳超时 → 会话转 `Failed`，打印"桥接异常退出，请人工重启服务"（**不做自动重启**，澄清件 §10.1 ANG-05）；人工重启后按快照恢复（`Recovering`）。
 - **记录写失败**：`rimj.records.writer` 在提交边界 flush 失败 → **立即中止该局**（转 `Failed`）、打印错误上下文、非 0 退出；**不提供"对局继续但记录不完整"的降级**（REQ-901 为 P0，澄清件未授权记录可丢）。
+- **不变量校验失败**：某一步 I1~I6 任一断言失败 → 该步不提交、会话转 `Failed`、保存现场（`seed`/`window`/`seat`/失败项）用于定位；**不得跳过校验继续推进**。
 
 ### 5.2 状态转移
 
@@ -365,7 +380,8 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | `AwaitWall` 等待送牌山 | `bridge.next == AwaitWall` | window 号匹配 | `CommittingWall` | 生成 `wall_from_seed`，记录 `round_started` |
 | `AwaitWall` | `peer_disconnected` | 真人在 `AwaitWall` 无待答 | `AwaitWall` | 仅标记连接断开；牌山由会话层生成，不阻塞推进 |
 | `AwaitWall` | `god_mode_on` | 会话进行中 + 用户显式确认 | `AwaitWall`（godmode） | 让座（不可逆）、写留痕；界面座位区只读 |
-| `CommittingWall` | `submit_result(Accepted)` | `next.kind == Choose` | `Choose{pending}` | 依 `next.pending` 建待答队列，启动座位计时器 |
+| `CommittingWall` | `submit_result(Accepted)` | `next.kind == Choose` 且当步 I1~I6 校验通过 | `Choose{pending}` | 依 `next.pending` 建待答队列，启动座位计时器 |
+| `CommittingWall` | `submit_result(Accepted)` | 当步 I1~I6 校验失败 | `Failed` | 保存失败项与现场，终止该局（不跳过校验） |
 | `CommittingWall` | `submit_result(其他)` | — | `Failed` | W1 视为实现缺陷，终止该局并留证 |
 | `Choose{pending}` 等待座位选择 | `decision(seat, choice)` | seat∈pending 且非 god-mode 且令牌有效且窗口号匹配 | `Committing{seat}` | 冻结该座位输入、停该座位计时器 |
 | `Choose{pending}` | `stale_window` | 提交窗口 ≠ 当前窗口 | `Choose{pending}` | 回 `STALE_WINDOW`，不下发 view，局面不变 |
@@ -373,10 +389,10 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | `Choose{pending}` | `godmode_submit` | 该座位已让座 | `Choose{pending}` | 回 `GOD_MODE_SEATED`，局面不变 |
 | `Choose{pending}` | `timeout(seat)` | 真人到 270s | `Choose{pending}` | 下发提示事件（不提交） |
 | `Choose{pending}` | `timeout(seat)` | 到硬阈值（真人 300s / 机器 3s） | `CommittingAuto` | 取 `Discard(drawn)` 或 `Pass` 自动提交 |
-| `Choose{pending}` | `peer_disconnected` | 有断线座位待答 | `Paused` | 暂停全部计时器、保留 pending 与窗口号 |
-| `Committing{seat}` 提交在途 | `submit_result(Accepted)` | `next.kind == Choose` 且 window 变化 | `Choose{pending'}` | **以回执重算 pending**；广播 `event`；给相关座位发 `view`/`options` |
-| `Committing{seat}` | `submit_result(Accepted)` | `next.kind == AwaitWall` | `RoundEnd` | 局末处理入口：写结算、清 pending |
-| `Committing{seat}` | `submit_result(Accepted)` | `next.kind == Finished` | `Finished` | 写终局结算与顺位 |
+| `Choose{pending}` | `peer_disconnected` | 有断线座位待答 | `Paused` | 停止向该连接下发；**不新增断线计时器**；真人座位 300s 决策计时器照常运行（ESC-002） |
+| `Committing{seat}` 提交在途 | `submit_result(Accepted)` | `next.kind == Choose` 且 window 变化、当步校验通过 | `Choose{pending'}` | **以回执重算 pending**；广播 `event`；给相关座位发 `view`/`options` |
+| `Committing{seat}` | `submit_result(Accepted)` | `next.kind == AwaitWall`、当步校验通过 | `RoundEnd` | 局末处理入口：写结算、清 pending |
+| `Committing{seat}` | `submit_result(Accepted)` | `next.kind == Finished`、当步校验通过 | `Finished` | 写终局结算与顺位 |
 | `Committing{seat}` | `submit_result(Locked)` | 引擎返回 `Locked` | `Locked` | **W3**：作废本次座位循环、保留 `receipt.next`、广播"该座位已锁定，等待他家/结算"、把锁定座位移出待答队列 |
 | `Locked` 窗口结算等待 | `next_recheck` | `next.kind == Choose` 且 `window_id` 不变 | `Choose{pending''}` | 继续对剩余 pending 征求（不再询问已锁定座位） |
 | `Locked` | `next_recheck` | `next.kind == Choose` 且 `window_id` 变化 | `Choose{pending'}` | 窗口已结算：作废旧待答队列，按新回执重建 |
@@ -384,8 +400,10 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | `Locked` | `next_recheck` | `next.kind == Finished` | `Finished` | 窗口结算完成，进入终局 |
 | `Committing{seat}` | `submit_result(Rejected)` | 重试计数 = 0 | `Committing{seat}` | W4：记录错误码，同座位重试一次 |
 | `Committing{seat}` | `submit_result(Rejected)` | 重试计数 = 1 | `CommittingFallback` | W4：取 `options[0]` 提交；仍失败则 `Failed` |
-| `Paused` 断线暂停 | `reconnect(token)` | 令牌有效、座位一致、**断线时长 ≤ 60s** | `Choose{pending}` | 重发当前 `view`+`options`+锁定态；恢复计时器（按已耗时扣减） |
-| `Paused` | `resume_timeout` | 断线时长 ≥ 60s 仍未重连 | `CommittingAuto` | 按 W5 自动摸切，对局继续（阈值见 §6.2） |
+| `Committing*` | `invariant_violated` | 当步 I1~I6 任一失败 | `Failed` | 该步不提交、保存失败项与现场、终止该局（每步全量校验，不降频） |
+| `Paused` 连接暂停 | `reconnect(token)` | 令牌有效、座位一致、且该座位 300s 决策窗口**未到期** | `Choose{pending}` | 重发当前 `view`+`options`+锁定态；计时器按已耗时继续扣减（不重置） |
+| `Paused` | `reconnect_late(token)` | 令牌有效、座位一致、但 300s 已到期且已按 W5 自动摸切 | `Choose{pending'}` | 仅重发当前视图；旧窗口动作一律拒（`STALE_WINDOW`）；**不引入座位接管** |
+| `Paused` | `timeout(seat)` | 该座位 300s 决策计时到点（断线与否同一口径） | `CommittingAuto` | 按 W5 自动摸切，对局继续（无独立断线阈值，ESC-002） |
 | `Paused` | `bridge_failed` | 桥接不可用 | `Failed` | 打印"请人工重启服务"，不自动重启 |
 | `Paused` | `session_abort` | 人工停止 | `Failed` | 终止该局并保留现场记录 |
 | `Choose{pending}` | `god_mode_on` | 进行中 + 用户显式确认 | `Choose{pending}`（godmode） | 标记 `godmode=on`；该座位让座且**本局不可逆**；写留痕（REQ-903） |
@@ -398,13 +416,13 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | `Replay` | `open_replay(other)` | 另一局记录完整 | `Replay` | 切换目标局并重置游标 |
 | `Replay` | `peer_disconnected` | 只读态 | `Replay` | 仅标记连接状态；重连后重发当前步视图 |
 | `Replay` | `close_replay` | — | `Finished` | 释放复盘游标 |
-| `AwaitWall` / `Choose{pending}` / `Committing{seat}` / `RoundEnd` | `bridge_failed` | 桥接 EOF 或心跳超时（2s） | `Failed` | 打印"桥接异常退出，请人工重启服务"；**不做自动重启/自愈**（F-010） |
-| `Choose{pending}` / `Committing{seat}` / `RoundEnd` | `record_write_failed` | 提交边界 flush 失败 | `Failed` | 立刻中止该局、打印错误上下文、非 0 退出；**不得降级为"可玩但不可复盘"**（F-009） |
-| `Failed` 失败终止 | `—`（终态） | — | — | 打印上下文（window/seat/reason）、保留现场记录；由人排查后重新启动 |
+| `AwaitWall` / `Choose{pending}` / `Committing{seat}` / `RoundEnd` | `bridge_failed` | 桥接 EOF 或心跳超时（2s） | `Failed` | 打印"桥接异常退出，请人工重启服务"；**不做自动重启/自愈** |
+| `Choose{pending}` / `Committing{seat}` / `RoundEnd` | `record_write_failed` | 提交边界 flush 失败 | `Failed` | 立刻中止该局、打印错误上下文、非 0 退出；**不得降级为"可玩但不可复盘"** |
+| `Failed` 失败终止 | `—`（终态） | — | — | 打印上下文（window/seat/reason/失败校验项）、保留现场记录；由人排查后重新启动 |
 
 #### 5.2.2 状态机二：观战模式（MOD-04/MOD-05，对应 REQ-701/702）
 
-> 本节"进行中"的统一定义：**会话阶段 ∈ {`AwaitWall`, `Choose{pending}`} 且未 `Finished`**（即 §5.2.1 中的这两个状态）。`Idle`/`RoundEnd`/`Finished`/`Replay`/`Failed` 不满足"进行中"守卫，因此 `open_follow`/`open_god` 在这些状态下不可达（F-019③）。
+> 本节"进行中"的统一定义：**会话阶段 ∈ {`AwaitWall`, `Choose{pending}`} 且未 `Finished`**（即 §5.2.1 中的这两个状态）。`Idle`/`RoundEnd`/`Finished`/`Replay`/`Failed` 不满足"进行中"守卫，因此 `open_follow`/`open_god` 在这些状态下不可达。
 
 | 当前状态 | 事件 | 守卫 | 下一状态 | 动作 |
 |---|---|---|---|---|
@@ -423,7 +441,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 #### 5.2.3 状态机三：复盘游标（MOD-07，对应 REQ-703/704）
 
-> `seed` 来源：`GET /replay/list` 返回的清单项，或 `GET /replay/<seed>` 路径参数；两种来源都先经"记录完整性"守卫（`meta+events+settlement` 三件齐全），不通过则回 `REPLAY_NOT_FOUND` 且不进入 `R1`（F-016）。
+> `seed` 来源：`GET /replay/list` 返回的清单项，或 `GET /replay/<seed>` 路径参数；两种来源都先经"记录完整性"守卫（`meta+events+settlement` 三件齐全），不通过则回 `REPLAY_NOT_FOUND` 且不进入 `R1`。
 
 | 当前状态 | 事件 | 守卫 | 下一状态 | 动作 |
 |---|---|---|---|---|
@@ -452,16 +470,16 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 #### 5.2.5 有状态组件覆盖说明
 
-有状态组件共四类，已全部由上表覆盖：会话生命周期（§5.2.1，含 `Idle`/`Recovering`/`AwaitWall`/`Committing*`/`Choose`/`Locked`/`Paused`/`RoundEnd`/`Finished`/`Replay`/`Failed`，其中 `Failed` 为终态且每个非终态都有出口——含 `Paused` 的四条出口）、观战模式（§5.2.2）、复盘游标（§5.2.3）、机器座位（§5.2.4）。`rimj.contracts`（纯常量与白名单校验）与 `rimj.invariants`（纯函数断言）**无状态可转移**，理由：只做字段白名单校验与不变量断言，不持有跨事件状态。
+有状态组件共四类，已全部由上表覆盖：会话生命周期（§5.2.1，含 `Idle`/`Recovering`/`AwaitWall`/`Committing*`/`Choose`/`Locked`/`Paused`/`RoundEnd`/`Finished`/`Replay`/`Failed`，其中 `Failed` 为终态且每个非终态都有出口——含 `Paused` 的五条出口：`reconnect`/`reconnect_late`/`timeout`/`bridge_failed`/`session_abort`）、观战模式（§5.2.2）、复盘游标（§5.2.3）、机器座位（§5.2.4）。`rimj.contracts`（纯常量与白名单校验）与 `rimj.invariants`（纯函数断言）**无状态可转移**，理由：只做字段白名单校验与不变量断言，不持有跨事件状态。
 
 ### 5.3 接口契约（设计级，非代码）
 
 - **HTTP 路由**：`GET /`（静态界面）、`GET /<静态资源>`、`GET /healthz`（返回 `{engine_ready, seat, commit_seq}`）、**`GET /replay/list`**（历史对局清单 `[{seed, started_at, preset, steps, has_godmode}]`，供复盘选择）、**`GET /replay/<seed>`**（该局 `meta`+`events`+`settlement` 只读数据，供时间轴与跳转）、**`GET /replay/<seed>?step=n`**（可选：服务端直接返回第 n 步视图，供 U4 校验）。`/replay/*` 只读，不接受写操作；未知/不完整 seed → `404 + error{code:REPLAY_NOT_FOUND}`。
 - **桥接请求（Python→Rust）**：`type ∈ {new, wall, submit_action, submit_response, view, god_view, snapshot, restore, fingerprint, ping}`；关键字段：`window_id`、`seat`、`choice`（动作或应答）、`view_kind`、`schema_version`。
-- **桥接响应（Rust→Python）**：`type ∈ {step, view, god_view, snapshot, fingerprint, error}`；关键字段：`status ∈ {accepted, locked, rejected{reason}}`、`next{kind, window_id, pending}`、`changes[]`、`records[]`、`views{seat: …}`。
+- **桥接响应（Rust→Python）**：`type ∈ {step, view, god_view, snapshot, fingerprint, error}`；关键字段：`status ∈ {accepted, locked, rejected{reason}}`、`next{kind, window_id, pending}`、`changes[]`、`records[]`、`views{seat: …}`、`invariant{checked:[I1..I6], failed:…}`（每步校验结果，供 TP-005 计数）。
 - **客户端下行（服务→浏览器）**：`type ∈ {view, event, options, error, end}`；与澄清件 §6.3 示例逐字段一致；`view` 使用下述 22 字段白名单。
 - **客户端上行（浏览器→服务）**：`type ∈ {choose, reconnect}`；`{type, window, seat_token, action}`，`reconnect` 带 `seat_token`。
-- **错误码**：`ILLEGAL_ACTION`、`STALE_WINDOW`、`TOKEN_INVALID`、`GOD_MODE_SEATED`（以上四个与澄清件 §6.4 命名一致）、`REPLAY_MISMATCH`、`REPLAY_NOT_FOUND`、`BRIDGE_UNAVAILABLE`、`RECORD_WRITE_FAILED`（终止性：会话转 `Failed`）、`PORT_IN_USE`、`PROTOCOL_ERROR`。**不设 `RECORD_DEGRADED`**：记录不可丢，无降级态（F-009）。
+- **错误码**：`ILLEGAL_ACTION`、`STALE_WINDOW`、`TOKEN_INVALID`、`GOD_MODE_SEATED`（以上四个与澄清件 §6.4 命名一致）、`REPLAY_MISMATCH`、`REPLAY_NOT_FOUND`、`BRIDGE_UNAVAILABLE`、`RECORD_WRITE_FAILED`（终止性：会话转 `Failed`）、`INVARIANT_VIOLATED`（终止性：某步 I1~I6 失败）、`PORT_IN_USE`、`PROTOCOL_ERROR`。**不设记录降级态**：记录不可丢，无降级分支。
 - **`PlayerViewV1` 字段白名单（冻结，22 个，与 REQ-301 逐名一致）**：`schema_version`、`seat`、`round_wind`、`seat_wind`、`round_no`、`honba`、`kyotaku`、`scores`、`wall_remaining`、`hand`、`drawn`、`melds`、`furiten`、`riichi`、`discards`、`melds_public`、`riichi_flags`、`ippatsu_flags`、`dora_indicators`、`turn`、`phase`、`legal`；新增/删除字段必须评审（数量以本清单为准，正文所有"22"均指此清单）。
 
 ---
@@ -475,8 +493,9 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | 桥接进程异常退出 | 引擎 panic / OOM / 被杀 | 该局中断（会话转 `Failed`） | `rimj.bridge` 读 EOF 或心跳超时（2s） | **不做自动重启/自愈**（澄清件 §10.1 ANG-05）；立即打印"桥接异常退出，请人工重启服务" | 进程退出 → **由人重启服务** → 启动时读快照恢复到最近一致窗口（REQ-902）；记录一次故障事件 |
 | 半行/畸形 JSONL | 写出被截断、编码错误 | 该行无法解析 | 解析失败即捕获（不 panic） | 单行失败不污染后续；丢弃并记 `PROTOCOL_ERROR` | 连续 3 行失败 → 视为桥接不可用 → 转 `Failed` 并提示人工重启（不自动重启） |
 | 引擎 `Rejected` | 非法动作、窗口号错、重复锁定 | 该次提交无效 | 回执 `status=rejected{reason}` | W4：一次重试 + 降级首个合法项 | 局面不变（前后指纹一致），流程继续 |
+| 不变量校验失败（I1~I6 任一） | 引擎/会话实现缺陷、越界注入 | 该步不推进；该局中断 | 每步校验结果（`invariant.checked` 计数 + `failed` 项） | 该步不提交、打印失败项与 `seed/window/seat` | 会话转 `Failed`；由人定位修复；**不得跳过校验继续推进** |
 | `Locked` 误当错误 | 未实现 W3 | 待答座位被跳过 → 卡死/失败（历史 246/500） | 单测 + 500 局回归 | W3 规则 + TP-010/011 | 修代码（唯一恢复手段），回归守住 |
-| 真人断线/刷新 | 浏览器关闭/网络栈重置 | 该座位待答悬空 | WS 关闭事件 | 会话进入 `Paused`，冻结计时（阈值 60s） | ≤60s 凭令牌重连恢复（REQ-206，逐字段一致）；>60s 按 W5 自动摸切继续 |
+| 真人断线/刷新 | 浏览器关闭/网络栈重置 | 该座位待答悬空 | WS 关闭事件 | 会话进入 `Paused`（停止下发，**不另设断线计时**）；真人 300s 决策计时继续（ESC-002） | 300s 内凭令牌重连即恢复（REQ-206，逐字段一致）；到点按 W5 自动摸切继续；超窗后重连仅重发当前视图、旧窗口动作被拒；**不引入座位接管** |
 | 机器座位超时 | 决策慢/子进程卡 | 拖慢对局 | 3s 计时器 | W5 自动摸切 | 记超时事件；下一窗口正常 |
 | 外部子进程崩溃 | 被 kill / 异常退出 | 该座位无决策方 | 读到 EOF | 启发式接管（`B5 TookOver`），主进程不退出 | 局末尝试重启一次；记录故障事件 |
 | **记录写失败** | 磁盘满/权限/IO 错误 | **该局必须中止**（REQ-901 为 P0，记录不可丢） | 提交边界 flush 异常 | fail-fast：不提供"可玩但不可复盘"的降级；先 flush 记录再写结算，flush 失败即 `RECORD_WRITE_FAILED` | 会话转 `Failed`、打印错误上下文、非 0 退出；人工排查磁盘后重启（按快照恢复，REQ-902） |
@@ -490,11 +509,11 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 ### 6.2 重试/超时/幂等/降级/一致性
 
-- **重试**：仅两处允许，且均有次数上限——①非法动作重试 1 次（W4）；②外部子进程局末重启 1 次。**桥接进程不做自动重启**（F-010）；其余路径一律不自动重试（避免掩盖缺陷）。
-- **超时（数值表）**：真人决策 300s（提前 270s 提示）；机器决策 3s；**真人断线 `resume_timeout` = 60s**（断线期间计时冻结，>60s 未重连则按 W5 自动摸切继续）；桥接单次往返 2s（超时即判桥接不可用）；子进程回复 3s；快照恢复 5s；观战跳转重放 1s。全部超时都走"降级动作 + 记录事件"，不抛出未捕获异常。
+- **重试**：仅两处允许，且均有次数上限——①非法动作重试 1 次（W4）；②外部子进程局末重启 1 次。**桥接进程不做自动重启**；其余路径一律不自动重试（避免掩盖缺陷，也避免掩盖不变量校验失败）。
+- **超时（数值表）**：真人决策 **300s**（提前 270s 提示；**断线不另设计时，与这 300s 同一口径**）；机器决策 3s；桥接单次往返 2s（超时即判桥接不可用）；子进程回复 3s；快照恢复 5s；观战跳转重放 1s。全部超时都走"降级动作 + 记录事件"，不抛出未捕获异常。
 - **幂等**：以 `(window_id, seat)` 为幂等键；同一键重复提交只生效一次，第二次直接回 `STALE_WINDOW`（不触碰引擎）。视图中转按 `commit_seq` 单调递增，客户端重复渲染同一 `commit_seq` 不改变状态。
-- **降级**：外部策略崩溃 → 启发式接管；真人断线超时 → 自动摸切；桥接不可用 → `Failed` + 提示人工重启（不静默丢弃输入）；提示（向听/待牌）可一键关闭且不影响 legal_actions。**记录写失败不在降级之列**：直接中止（F-009）。
-- **一致性**：单步提交是唯一一致性边界——失败不推进（指纹不变）；窗口未结算（`Locked`）不视为推进；局末/终局结算以引擎结果为准，落盘前先 `flush` 记录再写结算，保证"记录不落后于结算"，`flush` 失败即中止。`commit_seq` + SHA-256 指纹作为可复算的强校验点（引擎 `record::fingerprint`）。
+- **降级**：外部策略崩溃 → 启发式接管；真人超时 → 自动摸切（唯一入口是 300s 决策计时）；桥接不可用 → `Failed` + 提示人工重启（不静默丢弃输入）；提示（向听/待牌）可一键关闭且不影响 legal_actions。**记录写失败与不变量校验失败都不在降级之列**：直接中止。
+- **一致性**：单步提交是唯一一致性边界——失败不推进（指纹不变）；窗口未结算（`Locked`）不视为推进；**每步提交前必须通过 I1~I6 全量校验**，未通过则该步不落地；局末/终局结算以引擎结果为准，落盘前先 `flush` 记录再写结算，保证"记录不落后于结算"，`flush` 失败即中止。`commit_seq` + SHA-256 指纹作为可复算的强校验点（引擎 `record::fingerprint`）。
 - **恢复一致性约束**：恢复只允许在"已 flush 的提交边界"上发生，因此**永不产生半更新状态**（REQ-902 的可判定口径）；恢复由**人工重启**触发，不做自动自愈。
 
 ### 6.3 安全与可观测性
@@ -502,8 +521,8 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 - **输入校验（按信任边界分层）**：WS 帧层（长度/掩码/opcode/UTF-8）→ 契约层（`type` 白名单、字段类型、`schema_version`）→ 授权层（座位令牌、窗口号、god-mode 锁）→ 引擎层（合法性由 `Rejected` 兜底）。
 - **权限**：真人仅能提交自己座位；令牌与座位一一绑定且开局下发；上帝视角 = 让座且不可逆（会话级锁，非 UI 隐藏）。
 - **敏感数据**：无账号、无密码、无 IP/昵称持久化（REQ-904）；日志只写 `seed/seat/window/action/status/耗时`；记录白名单扫描在验收前执行。
-- **日志与错误上下文**：阶段标记 `[env][engine][session][server][records][replay]`；每条错误带 `code + window_id + seat + seed`；结构化 JSONL 日志便于检索；**不打印手牌与牌山**（避免日志本身成为泄漏源）。
-- **可观测性**：`meta.json` 记录引擎版本、预设、seed、`schema_version`、commit 序号、指纹；压测脚本输出局数/均值/P50/P95/失败数；浏览器自检页输出 JSON 结果（用于 UI 级判定）。
+- **日志与错误上下文**：阶段标记 `[env][engine][session][server][records][replay][invariant]`；每条错误带 `code + window_id + seat + seed`；不变量失败额外带失败项编号（I1~I6）与当步序号；结构化 JSONL 日志便于检索；**不打印手牌与牌山**（避免日志本身成为泄漏源）。
+- **可观测性**：`meta.json` 记录引擎版本、预设、seed、`schema_version`、commit 序号、指纹；压测脚本输出局数/均值/P50/P95/失败数与 I1~I6 逐项耗时；浏览器自检页输出 JSON 结果（用于 UI 级判定）。
 
 ---
 
@@ -522,24 +541,21 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 **栈 B 的桥接开销如何在设计上被约束到 P95 <50ms（逐条硬约束 + 预算）**
 
-预算推导：引擎实测 0.9ms/局（`verify/README.md:130`，500 局 896µs/局）；会话层门槛 50ms/局 → 留给桥接与调度约 **49ms/局**；一局约 100~150 次提交往返 → 单次往返预算 ≈ **330~490µs**，设计目标 ≤150µs。据此定 9 条硬约束：
+预算推导：引擎实测 0.9ms/局（`verify/README.md:130`，500 局 896µs/局；**该基线未包含每步 I1~I6 全量校验，按 ESC-001 恢复全量校验后需重新实测，见 §1.5**）；会话层门槛 50ms/局 → 留给桥接与调度约 49ms/局；一局约 100~150 次提交往返 → 单次往返预算 ≈ 330~490µs，设计目标 ≤150µs。据此定 9 条硬约束：
 
 1. **一个会话一个常驻子进程**，生命期 = 会话生命期；**禁止每次决策重启子进程**（Windows 进程创建 10~50ms，一次就击穿预算）。
 2. **单行 JSON 往返**：无缩进、短键、牌用 `"3p"` 两字符；单行 ≤4KB；禁止把整局数组一次性写出。
 3. **热路径不全量序列化**：提交响应只带 `changes`（增量）+ 目标座位 `views`；**禁止**每步序列化 `GameState`。
 4. **视图按需**：只有"真人座位 + 显式开启的观战者"需要 `view`；3 个机器座位只消费 `options`（动作列表），不生成视图（省 3 次投影/步）。
-5. **一次往返办完**：`submit` 响应同时携带 `status/next/changes/views`，不引入"先提交再单独取视图"的第二次往返。
+5. **一次往返办完**：`submit` 响应同时携带 `status/next/changes/views/invariant`，不引入"先提交再单独取视图"的第二次往返。
 6. **投影用增量**：常驻 `EventTracker` 逐事件 `apply_mjai_event`（O(1)）；全量 `project_state` 只用于重连与复盘跳转（低频）。
 7. **落盘不进热路径**：记录与快照入队由后台线程写；提交路径只入队，flush 发生在提交边界（局末/结算前），不逐条 `fsync`。
-8. **不变量校验分级，且与门槛一一挂钩（F-017 口径）**：
-   - **轻量档**（I1 点数守恒、I2 牌数 136、I3 每种牌 ≤4、I4 手牌张数——全部 O(1) 计数）：**每一步**执行，开销进 <2ms 单局均值。
-   - **全量档**（I1~I6，含 I5 副露结构、I6 非法状态组合——需要遍历）：**每局末 + 每 64 步抽检**（N=64 可配置）执行，**不计入** <2ms 均值。
-   - **联合可判定**：TP-004（<2ms）与 TP-005（0 断言失败）在**同一次万局运行、同一进程、同一 seed 序列**内同时判定：均值门槛只看轻量档计时，断言门槛看两档合计计数；另**单独输出**"全量档逐步开启"的参考均值，仅作信息、不作门槛。
-9. **分层定位**：万局压测走 Rust 进程内直连（不经桥接），避免把桥接开销混入引擎门槛。
+8. **每步 I1~I6 全量校验（REQ-105 字面，ESC-001 裁决）**：**每次状态迁移后执行 I1 点数守恒、I2 牌数 136、I3 每种牌 ≤4、I4 手牌张数、I5 副露结构、I6 非法状态组合**六项**全部**校验；**不降频、不抽样、不分级**——本设计不存在任何分级划分与抽样参数。校验执行必须可观察（TP-005 断言"每步校验执行次数 == 状态迁移次数"，防"接线缺漏也算 0 失败"）。**该形态可能使单局超过 Q-006 的 2ms 门槛**：若实测超支，须按 §1.5 带实测数据（局数、均值、P95、I1~I6 逐项耗时）提请需求提出人重新裁定 Q-006，**设计/开发阶段不得自行放宽**；如需修改 REQ-105 的频度文字，须走变更流程（`req_change`）。**本段即为此口径的显式登记：本设计遵循 REQ-105 字面（每步全量），不存在频度放宽；任何放宽须先经变更流程修改 REQ-105。**
+9. **分层定位**：万局压测走 Rust 进程内直连（不经桥接），避免把桥接开销混入引擎门槛；但**不排除**每步全量校验开销（该开销属于 REQ-105 的实现成本，必须计入引擎层计时口径）。
 
 **容量边界**：单局记录 <1MB（≈100~300 行事件 × ~200B + 快照 ≈ 数十 KB）；`data/records/` 全量保留不清理（Q-012），万局量级约数百 MB，按 `<seed>/` 分目录无单文件膨胀；浏览器端同时只维护 1 个对局视图 + 1 个观战视图。
 
-**若 P95 实测不达标**（降级顺序，前 4 项不改架构）：视图按需化 → `changes` 合并输出 → 快照间隔拉长 → 记录按 N 步批量 flush → **最后手段：把窗口循环下移到桥接进程内**。该项会改变 Q-001 的分层分工，已登记为独立决策 **D-7**（仅在 P95 不达标时启用，启用需评审确认，不得自行实施）。
+**若 P95 实测不达标**（降级顺序，前 4 项不改架构）：视图按需化 → `changes` 合并输出 → 快照间隔拉长 → 记录按批 flush → **最后手段：把窗口循环下移到桥接进程内**。该项会改变 Q-001 的分层分工，已登记为独立决策 **D-7**（仅在 P95 不达标时启用，启用需评审确认，不得自行实施）。注意：上述降级**只针对会话层 P95<50ms，不涉及减少 I1~I6 校验频度**。
 
 ### 7.3 安全/隐私
 
@@ -569,18 +585,19 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 - **契约版本化**：`schema_version` 必填、变更需评审；`contracts/view_schema.py` 是 22 字段白名单的唯一真相，前端字段常量由自检页交叉验证。
 - **"引擎知识"单一职责**：所有引擎概念（`NextStep`/`SubmitStatus`/`RejectReason`/`Seat`/`Tile`）只出现在 `engine-bridge`，Python 侧用契约枚举表达，避免"半懂引擎"的散落判断。
 - **错误码集中**：`contracts/errors.py` 一张表（含中文提示文案与"是否终止性"标记），新增错误码必须登记场景与 TP。
+- **口径变更须走流程**：REQ 判据的任何收紧/放宽都不得由设计或开发单方决定（ESC-001/ESC-002 即为实例），只能在评审或变更流程内调整。
 
 ### 7.5 可测试性
 
 - **确定性**：seed 决定牌山；`(seed, rules, actions)` 完全复现（REQ-103）；测试用固定牌山（`from_tile_sequence`）构造指定局面。
 - **测试替身**：`tests/fakes/fake_bridge.py`（回放预录 JSONL 帧）使会话/服务/界面层测试**不依赖 Rust 构建**；真实桥接只在集成测试里跑。
-- **可观测状态**：`commit_seq` + 指纹 + `meta.json` 让"当前状态"可断言；浏览器自检页把 UI 级判定（九分区不重叠、快捷键、V5/U2）转成 JSON 结果。
+- **可观测状态**：`commit_seq` + 指纹 + `meta.json` + 每步 `invariant.checked` 计数，让"当前状态"和"校验是否真跑"都可断言；浏览器自检页把 UI 级判定（九分区不重叠、快捷键、V5/U2）转成 JSON 结果。
 - **独立性**：一致性用例集（REQ-804）可脱离服务端运行（`python -m tests.consistency --cases data/cases/`）。
 - **预设联动而非硬编码**：凡依赖规则预设取值的断言（如三响仲裁）一律读预设后比较，预设变更时用例自动跟随（见 TP-012）。
 
 ### 7.6 可观测性
 
-- 启动五行固定日志（与澄清件 §6.3 一致）；每局 `[session] round_start/round_end`；每次拒绝 `[session] rejected code=… window=… seat=…`；每次故障 `[fault] …`（座位接管、桥接异常退出、记录写失败）；每次恢复 `[session] recovered seq=… fingerprint=…`。
+- 启动五行固定日志（与澄清件 §6.3 一致）；每局 `[session] round_start/round_end`；每次拒绝 `[session] rejected code=… window=… seat=…`；每次故障 `[fault] …`（座位接管、桥接异常退出、记录写失败）；**每步校验计数 `[invariant] step=… checked=I1..I6 result=ok`（失败时 `result=Ix`）**；每次恢复 `[session] recovered seq=… fingerprint=…`。
 - **运行期自检**：`GET /healthz` 返回 `{engine_ready, seat, commit_seq}`；浏览器自检页结果可选回传写入 `data/records/<seed>/selftest.json` 作为验收证据。
 - **可回溯**：每局目录自带 seed + preset + 引擎版本 + 指纹，使"这一局怎么来的"自包含（REQ-901/903）。
 
@@ -595,16 +612,16 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 | 指标（澄清件 §7 原文） | 设计措施 | 验证方式 |
 |---|---|---|
-| 性能/容量：三档压测门槛 | 引擎层进程内直连 + `--release`；会话层 §7.2 九条硬约束（常驻进程、单行 JSONL、视图按需、一次往返、增量投影、异步落盘、**校验分级**）；链路层 WS 帧层分片拼接 + 单连接广播 | 三档脚本分别输出局数/均值/P50/P95/失败数；`req_verify` 记录退出码与日志（TP-004 / TP-058 / TP-059）；轻量/全量两档计数分别输出（TP-005） |
-| 可用性/可靠性：失败回滚与超时降级 | 单步提交为唯一一致性边界；W1~W5 降级路径；**人工重启**后按快照恢复到最近一致窗口；断线 60s 阈值 | 故障注入 + 超时用例自动化（TP-014/015/016/017/061/068）；万局统计中断次数 |
+| 性能/容量：三档压测门槛 | 引擎层进程内直连 + `--release`，**计时含每步 I1~I6 全量校验**；会话层 §7.2 九条硬约束（常驻进程、单行 JSONL、视图按需、一次往返、增量投影、异步落盘）；链路层 WS 帧层分片拼接 + 单连接广播；若引擎层超 2ms 按 §1.5 提请重裁、不放宽 | 三档脚本分别输出局数/均值/P50/P95/失败数与 I1~I6 逐项耗时（TP-004 / TP-058 / TP-059）；TP-005 断言"每步校验次数 == 迁移次数" |
+| 可用性/可靠性：失败回滚与超时降级 | 单步提交为唯一一致性边界；**每步 I1~I6 校验通过才落地**；W1~W5 降级路径；**人工重启**后按快照恢复到最近一致窗口 | 故障注入 + 超时用例自动化（TP-014/015/016/017/061/068）；TP-006 六项注入当步触发 |
 | 可扩展性：后续扩展点 | **不适用（P3）**：三麻下期、多真人不在本期范围，本期**不预留**扩展点，且**不建**抽象层（避免过度设计） | 仅登记，无验证 |
 | 安全：观测泄漏与会话校验 | 投影只在 Rust 侧用 `for_seat`；22 字段白名单；令牌/窗口号/god-mode 三把锁；分层 import 断言 | V1~V5 + U1~U6 自动化：TP-019~023、TP-033、TP-043~044、**TP-049（U2）**、TP-050、**TP-051（U4）**；伪造/重放/并发负面用例 |
 | 隐私/数据保护：真人身份信息 | 记录/日志字段白名单；`session_id` 不透明；不采集 UA/IP/昵称 | `rimj.records.privacy` 扫描 `data/records/` 与日志（TP-063） |
 | 合规：许可证合规 | 只用 vendor 引擎（MIT OR Apache-2.0）；不接 Mortal 权重（AGPL 0 个）；比对基准只在 `verify/`、不进交付运行时；生成 `docs/REQ-20261214-001/deps.md` 依赖清单 | 依赖清单审查 + 许可证文件核对 |
 | 兼容性：对外 Schema | 只支持 `PlayerViewV1`（22 字段）；`schema_version` 白名单 + 客户端拒绝解析 + 未知 type 忽略 | V5 用例（TP-023）+ 客户端版本分支自检 |
-| 可维护性：契约版本化与依赖方向 | `contracts` 单一真相；分层断言；错误码集中；变更需评审 | 分层/白名单断言（TP-024、TP-043）+ 代码评审 |
-| 可测试性：确定性与用例独立性 | seed 复现；固定牌山；假桥接替身；一致性用例可独立运行；预设取值联动断言 | 指纹比对脚本（TP-003）+ 独立运行命令（TP-057）+ TP-012 |
-| 可观测性：每局可复盘 | 每局 `meta/events/settlement/snapshot` 四件 + 指纹；阶段日志；`/replay/list` 可枚举 | 目录覆盖率检查 + 抽查 5 局完整复盘（TP-060）+ 清单枚举（TP-065） |
+| 可维护性：契约版本化与依赖方向 | `contracts` 单一真相；分层断言；错误码集中；口径变更须走评审/变更流程（ESC-001/ESC-002 为实例） | 分层/白名单断言（TP-024、TP-043）+ 代码评审 |
+| 可测试性：确定性与用例独立性 | seed 复现；固定牌山；假桥接替身；一致性用例可独立运行；预设取值联动断言；**校验执行计数可观察** | 指纹比对脚本（TP-003）+ 独立运行命令（TP-057）+ TP-005/TP-012 |
+| 可观测性：每局可复盘 | 每局 `meta/events/settlement/snapshot` 四件 + 指纹；阶段日志；`[invariant]` 每步记录；`/replay/list` 可枚举 | 目录覆盖率检查 + 抽查 5 局完整复盘（TP-060）+ 清单枚举（TP-065） |
 | 易用性/可访问性：界面可用性 | 9 分区固定栅格（1280×800）；快捷键 `1~9/r/Enter/Space`；破坏性动作二次确认 | 浏览器自检页 + 人工走查（TP-042 / TP-044 / TP-046） |
 | 可移植性/部署：运行环境收敛 | `env.ps1` 固化目标三元组与目录；零三方 Python 依赖；离线可构建 | 断网构建 + import 白名单断言（TP-001 附带断言） |
 | 本地化/国际化：多语言 | **不适用（P3）**：仅中文界面、单人本地使用，无 i18n 需求；文案集中在 `contracts/errors.py` 与前端常量 | 仅登记，无验证 |
@@ -624,9 +641,9 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | TP-001 | FP-001 | P0 | GNU 目标工具链就绪，`env.ps1` 已设 `CARGO_TARGET_DIR` | 执行 `cargo +stable-x86_64-pc-windows-gnu test --all-features` | 271 passed / 0 failed，退出码 0；`rimj` import 白名单断言通过 |
 | TP-002 | FP-002 | P0 | 固定牌山 + `majsoul` 预设 | 跑 B01 四用例并与期望比对 | 荣和發=5番40符 子8000/亲12000；荣和2p=4番40符 子8000/亲12000；自摸發=6番30符 3000/6000；自摸2p=5番30符 2000/4000 |
 | TP-003 | FP-003 | P0 | 同 `(seed, rules, actions)` 可重放 | 重放 100 次，逐次算末状态 SHA-256 | 100 个指纹完全相同，0 次不一致 |
-| TP-004 | FP-004 | P0 | release 构建完成；**轻量档校验开启** | 跑 10000 局引擎压测（与 TP-005 同一运行） | 失败 0 局；**轻量档**计时均值 <2ms/局；输出局数/均值/P50/耗时 |
-| TP-005 | FP-005 | P1 | 同上（同一运行） | 在同一次万局运行中，每步轻量档 + 每局末与每 64 步全量档，统计两档断言 | 两档断言合计 0 次失败；另输出"全量档逐步开启"参考均值（不含在门槛内） |
-| TP-006 | FP-005 | P1 | 同上 | 注入越界操作（如 `dahai` 手牌外牌、点数篡改） | 断言失败（证明校验生效），错误被捕获不崩溃 |
+| TP-004 | FP-004 | P0 | release 构建完成；**每步 I1~I6 全量校验开启**（REQ-105 字面，ESC-001） | 跑 10000 局引擎压测（与 TP-005 同一运行） | 失败 0 局；**含每步全量校验**的单局均值 <2ms；输出局数/均值/P50/P95 与 I1~I6 逐项耗时；若均值超 2ms，按 §1.5 带实测数据提请重裁，**不在设计阶段放宽** |
+| TP-005 | FP-005 | P1 | 同上（同一运行） | 在同一次万局运行内统计两个独立计数器：`状态迁移次数` 与 `校验执行次数`（每次迁移应恰好执行一轮 I1~I6） | ①**每步校验执行次数 == 状态迁移次数**（逐局相等、万局累计相等；任一不等即失败，防"校验接线缺漏但 0 失败"）；②I1~I6 断言 0 次失败；③日志中 `[invariant]` 行数 == 迁移次数 |
+| TP-006 | FP-005 | P1 | 构造 I1~I6 六类越界注入源（注入方式见下表） | 对六项各注入至少一例，观察断言触发时机 | 六项**各自**在**当步**即触发断言失败（不是局末才发现）：注入后该步 `invariant.failed=Ix`、会话转 `Failed`、错误被捕获不崩溃；六项全部有命中记录 |
 | TP-007 | FP-006 | P0 | 同一 seed | 两次生成牌山逐元素比对 | 完全相同（136 元素逐一相同） |
 | TP-008 | FP-006 | P0 | 一段固定 136 元素序列 | `from_tile_sequence` 注入并打完整局 | 走向与指定局一致；`meta.json` 内含该 seed |
 | TP-009 | FP-007 | P0 | 新开局 | 处理首个 `AwaitWall` | 送牌山后回执 `Accepted` |
@@ -637,7 +654,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | TP-014 | FP-009 | P0 | 构造非法动作 | 提交 `dahai 9z`（手牌无 9z） | 回 `Rejected(IllegalChoice)`；记录错误码；重试一次；再失败取 options 首个合法项；前后指纹一致 |
 | TP-015 | FP-010 | P1 | 机器座位待答 | 不提交，等待 >3s | 自动提交 `Discard(drawn)` 或 `Pass`；对局继续；记录一次超时事件 |
 | TP-016 | FP-010 | P1 | 真人座位待答 | 等待至 270s 与 300s | 270s 收到提示事件；300s 自动摸切；会话不中断 |
-| TP-017 | FP-011 | P0 | 一局进行中且真人已出过牌 | ①断线 30s 后凭令牌重连；②另一轮断线 >60s | ①手牌/副露/牌河/点数/`legal` 逐字段与断线前一致，可继续打完；②60s 后按 W5 自动摸切继续，对局不中断 |
+| TP-017 | FP-011 | P0 | 一局进行中且真人已出过牌 | ①断线后 **在 300s 决策窗口未到期前**凭令牌重连；②另一轮断线直至 300s 到期后再重连 | ①手牌/副露/牌河/点数/`legal` 逐字段与断线前一致，可继续打完（计时按已耗时扣减、不重置）；②300s 到点按 W5 自动摸切、对局继续；超窗重连只重发当前视图、旧窗口动作被拒（`STALE_WINDOW`），**无座位接管** |
 | TP-018 | FP-012 | P0 | 任一动作后 | 取目标座位 `view`，与 §5.3 的 22 名白名单做**双向集合比对** | 字段集合与 22 名白名单完全相等（不缺不多）、`schema_version=1`、JSON 可反序列化 |
 | TP-019 | FP-013 | P0 | 构造他家手牌可区分的局面 | 序列化观察者视图并断言 | 输出中不含任何他家手牌牌面（V1） |
 | TP-020 | FP-013 | P0 | 同上 | 字段集比对 + 负向检索 | 无任何牌山/牌山顺序字段（V2） |
@@ -676,7 +693,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | TP-053 | FP-034 | P1 | 已载入复盘（N 步） | 依次点 ◀◀ ◀ ▶ ▶▶ | 步进与首末跳转正确；`n=0` 时 ◀◀/◀ 禁用、`n=N` 时 ▶/▶▶ 禁用 |
 | TP-054 | FP-035 | P0 | `verify/vendor/mahjong` 2.3.0 可用 | 复算 B02~B14 写入 `data/golden/`，跑自动回归 | golden 生成成功；引擎输出与 golden 逐例相等，0 偏差 |
 | TP-055 | FP-036 | P0 | golden 与用例集就绪 | 跑 ≥200 例（含立直/副露/七对/国士/流局罚符）双向比对 | 番/符/点三项一致率 100% |
-| TP-056 | FP-037 | P1 | 会话层校验开启 | 跑 1000 局 | I1~I5 断言 0 次失败 |
+| TP-056 | FP-037 | P1 | 会话层校验开启（每步 I1~I5 全量） | 跑 1000 局 | I1~I5 断言 0 次失败；校验执行次数与迁移次数一致 |
 | TP-057 | FP-038 | P1 | 一致性用例集在盘 | 脱离服务端执行独立命令 | 退出码 0；用例含"固定牌山+期望合法动作集"与"非法动作+期望错误码"两类 |
 | TP-058 | FP-039 | P0 | release 构建 + 假客户端 | 会话层跑 1000 局，逐局计时 | 0 失败；单局 P95 <50ms（含桥接、不含网络）；输出 P50/P95 |
 | TP-059 | FP-039 | P0 | 服务已启动 | 客户端脚本端到端跑 100 局（经 WS） | 0 失败，输出局数与失败明细 |
@@ -689,6 +706,15 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 | TP-066 | FP-033 | P0 | 清单中存在 seed=S | `GET /replay/<S>` 与 `GET /replay/<S>?step=n` | 返回该局 `meta/events/settlement` 只读数据（HTTP 200）；`?step=n` 返回的第 n 步视图与 TP-051 的重放结果一致；接口不接受写方法（POST 返回 405） |
 | TP-067 | FP-033 | P0 | 不存在的 seed（或 `events.jsonl` 被删） | `GET /replay/<bad-seed>` | 返回 `404` 且 body 为 `error{code:REPLAY_NOT_FOUND}`；界面提示"该局记录不存在或不完整"，不渲染任何局面 |
 | TP-068 | FP-040 | P0 | 人为使 `data/records/` 不可写（如把目录设为只读/写满） | 跑一局直到提交边界触发记录 flush | 会话转 `Failed`：打印 `RECORD_WRITE_FAILED` + `seed/window/seat` 上下文、退出码非 0；**不出现"对局继续但该局不可复盘"的中间态**；日志中无降级标记 |
+
+**I1~I6 越界注入方式（TP-006 展开，六项各自可判定）**
+
+- **I1 点数守恒**：把某座位点数 +1000 并同时把另一座位 −1000 但**不生成对应点数转移事件**（或直接改总分），使 Σ点数 ≠ 起始总分 → 当步断言失败。
+- **I2 牌数 136**：向某座位牌河追加一张 `copy` 与已有牌完全相同的副本（制造物理牌 137 张）→ 当步断言失败。
+- **I3 每种牌 ≤4**：向手牌注入某牌的第 5 个副本（`copy=4`，超出 0..=3）→ 当步断言失败。
+- **I4 手牌张数符合阶段**：在"已摸牌待出牌（14 张）"阶段删掉 1 张再声称处于该阶段（或反之在 13 张阶段标记已摸牌）→ 当步断言失败。
+- **I5 副露结构非法**：构造含 3 张牌的吃（chi 需 3 张顺子但用 2 张 + 1 张异牌）、或杠只含 3 张、或副露牌不属于同一顺子/刻子 → 当步断言失败。
+- **I6 非法状态组合**：构造"立直中且已有副露"、"`phase=End` 同时仍存在 pending 响应窗口"、"同一座位既是当前行动者又在待答响应队列" → 当步断言失败。
 
 ---
 
@@ -712,7 +738,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 - REQ-303 → FP-014 → TP-024
 - REQ-304 → FP-015 → TP-025
 - REQ-401 → FP-016 → TP-026、TP-027
-- REQ-402 → FP-017 → TP-028、TP-029、TP-030、TP-031、TP-032、**TP-064**
+- REQ-402 → FP-017 → TP-028、TP-029、TP-030、TP-031、TP-032、TP-064
 - REQ-403 → FP-018 → TP-033
 - REQ-404 → FP-019 → TP-034、TP-035
 - REQ-405 → FP-020 → TP-036
@@ -728,14 +754,14 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 - REQ-606 → FP-030 → TP-046、TP-047
 - REQ-701 → FP-031 → TP-048、TP-049
 - REQ-702 → FP-032 → TP-050
-- REQ-703 → FP-033 → TP-051、TP-052、**TP-065、TP-066、TP-067**
+- REQ-703 → FP-033 → TP-051、TP-052、TP-065、TP-066、TP-067
 - REQ-704 → FP-034 → TP-053
 - REQ-801 → FP-035 → TP-054
 - REQ-802 → FP-036 → TP-055
 - REQ-803 → FP-037 → TP-056
 - REQ-804 → FP-038 → TP-057
 - REQ-805 → FP-039 → TP-058、TP-059
-- REQ-901 → FP-040 → TP-060、**TP-068**
+- REQ-901 → FP-040 → TP-060、TP-068
 - REQ-902 → FP-041 → TP-061
 - REQ-903 → FP-042 → TP-062
 - REQ-904 → FP-043 → TP-063
@@ -746,7 +772,7 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 | NFR（澄清件 §7 指标） | DFX 设计位置 | 验证方式 |
 |---|---|---|
-| 三档压测门槛 | §7.2（九条硬约束 + 预算 + 校验分级） | TP-004 / TP-058 / TP-059（+ TP-005 联合判定） |
+| 三档压测门槛 | §7.2（九条硬约束 + 预算 + **每步全量校验口径**）、§1.5（超支处置） | TP-004 / TP-058 / TP-059（+ TP-005 校验计数断言） |
 | 失败回滚与超时降级 | §6.1 / §6.2 / §7.1 | TP-014、TP-015、TP-016、TP-017、TP-061、TP-068 |
 | 后续扩展点（不适用） | §7.8 登记 | 无（P3 仅登记） |
 | 观测泄漏与会话校验 | §7.3（V/U 映射表） | TP-019~023、TP-033、TP-043、TP-044、**TP-049**、TP-050、**TP-051** |
@@ -775,10 +801,10 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 |---|---|---|---|
 | D-1 | 目录与模块按"Rust 只留 `engine-bridge` + Python 十个子域 + 纯静态前端"框定，并用单向依赖 + 静态 import 断言落实"界面/服务层只能读投影视图" | 澄清件 §8 偏离表 §3.2 行「四 crate 作废，须 design-p1 重新框定」 | 属澄清件明文授权本阶段解决 |
 | D-2 | 投影在 Rust 侧生成（`PlayerViewV1` 由 `for_seat`/`project_state` 产出），Python 只做 UIModel 附加与转发 | REQ-303「隔离由引擎投影承担而非手工删字段」+ V1~V3 | 无需确认 |
-| D-3 | 不复用 `runner` 的每消息两阶段持久化，改为"记录异步 + 提交边界 flush + 快照原子替换 + **人工重启**后恢复到最近一致窗口" | runner 契约（`runner/README.md:58-68`）与 Q-006 会话层 P95<50ms 冲突；澄清件 §4 第 18 条把持久化限定为快照恢复 | **已评审确认（design_p1_review r1）**：评审接受该取舍，理由同左；要求保留"若需更强持久化"的升级路径（影响面 = 桥接单一进程 + 会话层去掉驱动循环，P95 需重测） |
-| D-4 | 桥接通道 = mjai 事件行（词表原样）+ 必要的信封行（`view`/`step`/`snapshot`） | 澄清件 §8「引擎与会话层走 mjai JSONL 子进程 stdio」；REQ-303 要求 `PlayerViewV1` 由引擎侧投影产出，故通道需要一个视图信封 | **已评审确认（design_p1_review r1）**，并**经评审认定不构成对澄清件 §8 的实质偏离**：Q-001 只规定"两侧走 mjai JSONL 子进程 stdio"，未封闭帧类型集；view/step/snapshot 信封行是 REQ-303 的必要实现。据此本文件头改为"不引入未经评审的偏离"（见版本行） |
+| D-3 | 不复用 `runner` 的每消息两阶段持久化，改为"记录异步 + 提交边界 flush + 快照原子替换 + **人工重启**后恢复到最近一致窗口" | runner 契约（`runner/README.md:58-68`）与 Q-006 会话层 P95<50ms 冲突；澄清件 §4 第 18 条把持久化限定为快照恢复 | **已评审确认（design_p1_review r2）**：评审接受该取舍；保留"若需更强持久化"的升级路径（影响面 = 桥接单一进程 + 会话层去掉驱动循环，P95 需重测） |
+| D-4 | 桥接通道 = mjai 事件行（词表原样）+ 必要的信封行（`view`/`step`/`snapshot`） | 澄清件 §8「引擎与会话层走 mjai JSONL 子进程 stdio」；REQ-303 要求 `PlayerViewV1` 由引擎侧投影产出，故通道需要一个视图信封 | **已评审确认（design_p1_review r2）**，并经评审认定**不构成对澄清件 §8 的实质偏离**：Q-001 只规定"两侧走 mjai JSONL 子进程 stdio"，未封闭帧类型集；view/step/snapshot 信封行是 REQ-303 的必要实现 |
 | D-5 | `Locked` 作为会话生命周期的一等状态，pending 每次以回执 `next` 重算，禁止缓存与重复提交 | `flow.rs:159-173` 语义 + `engine_stress.rs:94-103` 实践 + 澄清件 §1 痛点 1（246/500） | 无需确认（REQ-202 已明文规定该行为） |
-| D-6 | 三档压测分别由三套脚本承担，引擎门槛不经桥接测量；<2ms 只统计轻量档校验（§7.2 第 8 条） | Q-006 分层门槛；避免把桥接开销与全量校验开销混入引擎门槛 | 无需确认（属 Q-006 的可判定化） |
+| D-6 | **每步执行 I1~I6 全量校验**（不降频、不抽样、不分级），引擎层 <2ms 的计时口径包含该校验开销；若实测超支，按 §1.5 带实测数据提请重裁 Q-006，设计/开发阶段不得自行放宽 | REQ-105 字面（"每次状态迁移后校验 I1~I6"）+ **真人裁决 ESC-001（= A）**：恢复每步全量校验、不降频、不改 REQ-105 措辞 | **已裁定（ESC-001）**：本设计**不存在任何校验频度放宽**；如需放宽必须先经变更流程修改 REQ-105 |
 | D-7 | 兜底方案：**仅在 P95 实测不达标时**，把窗口循环下移到桥接进程内（会话层退化为命令通道） | §7.2 最后一级性能降级；该改动会改变 Q-001 的分层分工 | **待评审/CR**：仅为登记项，**本期不实现**；若需启用，必须单独评审并走变更流程 |
 
 ## 12. 范围外承接声明（继承澄清件 §4 与 §10.1，本期均不做）
@@ -828,5 +854,8 @@ rimj.records ──> rimj.contracts（只消费桥接产出的记录行）
 
 ---
 
-**版本与自检**：design-p1 **v2**（评审 r1 闭环版）。v1 首版；v2 闭环 F-008~F-020 共 13 条：字段数统一 22（F-008）、删除记录降级（F-009）、去自动自愈改人工重启（F-010）、偏离声明与 D-3/D-4 登记（F-011）、补二进制帧 TP-064（F-012）、FP/TP 增优先级列（F-013）、补 TP-049/TP-051 引用与 §1.1 落点（F-014/F-020）、新增 D-7 并修正引用（F-015）、补复盘 HTTP 路由与 TP-065~067（F-016）、校验分级与 TP-004/TP-005 联合可判定（F-017）、TP-012 改预设联动（F-018）、补状态机缺口与 60s 阈值（F-019）。
-自检：FP 43 / TP 68 / REQ 覆盖 43-43 / 范围外 21 项 + 14 角度逐条承接 / 无未解释的开放问题（A-1~A-5 为设计假设 + 首件验证点；D-7 为登记项、本期不实现）/ 未进入代码级 / 未修改冻结口径（REQ-301 的 22 字段与 majsoul 预设取值均按澄清件与 vendor 源码原文呈现，未自行裁决）。
+**版本与自检**：design-p1 **v3**（第 2 轮评审闭环版）。
+- v1：首版。
+- v2：第 1 轮闭环（字段数 22、删除记录降级、去自动自愈、偏离声明与 D-3/D-4 登记、二进制帧 TP-064、FP/TP 优先级列、TP-049/051 引用、D-7 登记、复盘路由与 TP-065~067、TP-004/005 关系、TP-012 预设联动、状态机缺口、§1.1 落点）。
+- v3：按真人裁决 **ESC-001** 恢复**每步 I1~I6 全量校验**（改写 D-6、新增 §1.5 超支处置与 A-6 假设、同步 FP-004/005、TP-004/005/006 与各引用处，全文不再保留任何分级或抽样口径）；按 **ESC-002** 移除自行新增的断线自动摸切规则（全文不再保留该阈值，§6.2、FP-011 与 TP-017 改为"断线不另设计时、重连窗口与 300s 一致、不引入座位接管"）；按 F-021 补"校验执行次数 == 迁移次数"与 I1~I6 六项注入矩阵；按 F-022 在 §7.2 第 8 条与 §11 D-6 显式登记"遵循 REQ-105 字面、无频度放宽、放宽须先改 REQ-105"；按 F-025 将 D-3/D-4 的确认轮次改为 **r2**。
+自检：FP 43 / TP 68 / REQ 覆盖 43-43 / 范围外 21 项 + 14 角度逐条承接 / 每步全量校验无降频口径残留 / 断线规则无独立阈值残留 / 未进入代码级 / 未修改任何冻结口径（REQ-301 的 22 字段、REQ-105 字面、REQ-205/206 文字均按原文呈现）。
