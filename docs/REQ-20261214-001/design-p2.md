@@ -8,7 +8,9 @@
 - 规模：**12 MOD / 131 文件 / 89 IF / 108 WB / 68 DTC**；FP 覆盖 43/43、TP 覆盖 68/68（§11 自查）
 - **MOD 编号口径**：一阶段用两位（`MOD-01`~`MOD-12`），本阶段按交付件模板要求统一为三位（`MOD-001`~`MOD-012`），**一一对应、职责与依赖方向完全不变**
 - 与一阶段的关系：**细化，不重做**。MOD 划分、四条状态机骨架与状态/事件文字、DFX 七维边界、Q-006 三档压测口径、ESC-001/002/003 三条真人裁决全部保持；本阶段只做「落到文件 / 落到签名 / 落到断言」的展开。凡需改动一阶段口径的一律登记为 `D-P2-xx` 并标「**待评审确认**」，共 2 项（D-P2-01、D-P2-02）
-- 版本：v1（首版）
+- **版本：v2**
+  - v1：首版（交付件校验通过）。
+  - **v2（本轮）**：**推翻 v1 的 A-7「输入清单事实更正」——该结论是我用 glob 的方式造成的假阴性，不是盘上真缺**（详见 §4.2）。据此把 §5 复用清单从「等价重建」改回**真实复用 18 项**（逐项给到文件/符号/行级复用方式），并保留 v1 的两个补充发现（`benches/fixtures/*.jsonl`、`benches/algorithm_perf.rs` 的 `SplitMix64`）。同时按主控要求补 **§1.3.1 D-P2-01 两种取值的下游影响对照表**，便于评审一次性裁定。**REQ / FP / TP / DTC / WB 判据数字一律未动**（43/43、68/68、68 DTC、108 WB），仅 §2 部分文件描述与 §4/§5/§13 的复用事实改写。
 
 ---
 
@@ -25,7 +27,7 @@
 | 状态机 | 会话/观战/复盘/机器座位四条 | 逐状态逐事件细化到「处理与副作用」（§7，52 行，状态/事件文字与 P1 §5.2.1 逐字一致） | 兼容（细化） | TP-010/TP-011/TP-017/TP-050 |
 | 记录布局 | `data/records/<seed>/` 五文件 | 保持五文件；`events.jsonl` 明确为引擎 `RecordLine` JSONL（首行 header + 双行对）；`settlement.json` 增 `replay_chain`（U4 独立证据） | 兼容（细化，D-P2-03） | TP-051/TP-052/TP-060/TP-061 |
 | 测试点 | TP-001~TP-068 | 无增删；每 TP 落 1 个 DTC（68/68） | 兼容 | — |
-| 复用资产清单 | P1 §3.3/§4.1 引用 `vendor/…/examples/*.rs` 与 `verify/python/*.py` | **实测这些路径盘上不存在**（§4.2，A-7）；复用方式改为「算法/格式复刻 + 等价重建」，P1 全部回归口径不变 | 事实更正（不改骨架） | REQ-101/103/104/105 的入口重建后须重跑 |
+| **复用资产（v2 更正）** | P1 §3.3/§4.1 把 `vendor/…/examples/*.rs`、`vendor/…/tests/*.rs`、`verify/python/*.py` 登记为可复用验证资产 | **v2 复核确认 P1 登记正确**：上述资产全部在盘（`examples/` 3 个、`tests/` 4 个、`verify/python/` 7 个、`verify/results/` 7 个历史输出），按 P1 原意**真实复用**（§5.2，18 项）；v1 的「不存在/等价重建」结论撤回 | 兼容（回归 P1 原口径） | REQ-101/102/103/104/105、REQ-801/802 的入口按复用方式重建后须重跑，并用 `verify/results/*.txt` 对照确认原输出不变 |
 
 ---
 
@@ -37,9 +39,13 @@
 |---|---|---|---|
 | 澄清件 | `.requirements/REQ-20261214-001/clarification.md` | `34e1d378a9f9` | 43 REQ 判据、§4 范围外、§7 NFR、§8 技术栈与偏离表、§6.4 错误与边界 |
 | 一阶段设计 | `.requirements/REQ-20261214-001/design-p1.md` | v5·`20c410896d00` | FP/TP/MOD/状态机/DFX/压测口径的唯一上游 |
-| 可行性 | `.requirements/REQ-20261214-001/feasibility.md` | `391c2c23d244` | C1~C10 条件、5 项未实测假设 |
+| 可行性 | `.requirements/REQ-20261214-001/feasibility.md` | `391c2c23d244` | C1~C10 条件、5 项未实测假设、E11/E13 |
 | 引擎源码 | `vendor/riichi-mahjong/` | v0.1.0，edition 2021，`rust-version 1.88`，features `full` | **只读**；引用的每个 API 均给 `文件:行号` 证据 |
-| 比对基准 | `verify/vendor/mahjong/` | 2.3.0 | golden 复算（REQ-801/802） |
+| 引擎示例（**可复用**） | `vendor/riichi-mahjong/examples/{b01,engine_stress,verify_extra}.rs` | 60 / 167 / 62 行 | 复制到 `engine-bridge/examples/` 后改造（§5.2 RA-1~RA-3） |
+| 引擎测试（**可复用**） | `vendor/riichi-mahjong/tests/{replay_import,replay_parsers,replay_tracking,mortal_integration}.rs` | `Cargo.toml:63-77` 声明为 `[[test]]` | 原样复用，构成 REQ-102 的 271 项基线 |
+| 验证脚本（**可复用**） | `verify/python/{b01_test,t1_score,t2_fixed,t3_probe,t4_flow,introspect,introspect_pyriichi}.py` | 7 个文件（`t2_fixed.py` 224 行） | golden 复算 / 字段核对 / 历史对照（§5.2 RA-5~RA-9） |
+| 验证留档（**可复用**） | `verify/results/{api_dump,pyriichi_api,b01_result,t1_out,t2_out,t3_out,t4_out}.txt` | 7 个历史输出 | 作为「改造后原输出不变」的对照基线（RA-18） |
+| 比对基准 | `verify/vendor/mahjong/` | 2.3.0（离线） | golden 复算（REQ-801/802） |
 
 ### 1.2 技术栈落地（澄清件 §8，冻结，逐项对齐）
 
@@ -58,23 +64,42 @@
 
 | 编号 | 细化/决策 | 依据 | 状态 |
 |---|---|---|---|
-| D-P2-01 | **`Locked` 也执行 I1~I6 并上报 `invariant{}`**；会话层在 `status=locked` 时仍「只读 `failed`」，但**不因 `Locked` 触发重试/降级/窗口结算**。P1 §5.2.1 括注「Locked 属于已锁定未结算，不做校验判定」与 ESC-001「每次状态迁移后全量执行 I1~I6」字面冲突，本设计按**真人裁决 ESC-001** 执行；若评审坚持 P1 原文，改为「Locked 跳过校验」，此时「状态迁移次数」定义须排除 `Locked`（TP-005 口径随之调整） | ESC-001（真人裁决，优先级高于 P1 括注）+ `flow.rs:159-173`（`lock_response` 成功即产生 `GameChange::ResponseLocked`，属状态迁移） | ★**待评审确认** |
-| D-P2-02 | 「状态迁移次数」的可判定定义 = **桥接 `submit` 成功进入执行路径的次数**（`invariant.seq` 与之 1:1 递增）；`ping/view/options/snapshot/replay` 等只读请求不计入 | TP-005 要求「执行次数 == 迁移次数」可判定 | ★**待评审确认** |
+| D-P2-01 | **`Locked` 是否也执行 I1~I6**：本设计当前取值＝**执行**（按 ESC-001「每次状态迁移后全量执行」），会话层在 `status=locked` 时仍「只读 `failed`」，但**不因 `Locked` 触发重试/降级/窗口结算**。P1 §5.2.1 括注「Locked 属于已锁定未结算，不做校验判定」与之字面冲突；两种取值的下游影响见 **§1.3.1**，由评审一次性裁定，本设计不自行拍定 | ESC-001（真人裁决，优先级高于 P1 括注）+ `flow.rs:159-173`（`lock_response` 成功即产生 `GameChange::ResponseLocked`，属状态迁移） | ★**待评审确认** |
+| D-P2-02 | 「状态迁移次数」的可判定定义 = **桥接 `submit` 成功进入执行路径的次数**（`invariant.seq` 与之 1:1 递增）；`ping/view/options/snapshot/replay` 等只读请求不计入。**该定义与 D-P2-01 强耦合**：若 D-P2-01 裁定为「Locked 跳过校验」，则迁移次数改为 `submit 次数 − Locked 次数`（见 §1.3.1） | TP-005 要求「执行次数 == 迁移次数」可判定 | ★**待评审确认** |
 | D-P2-03 | `events.jsonl` = 引擎 `RecordLine` JSONL（**首行 `header{config}`，此后 `message_received`/`message_processed` 双行对**），由 `record::codec::encode_line` 逐行产出；`settlement.json` 增 `replay_chain{algo,tip,steps[]}` 作为**独立于重放路径**的篡改证据 | REQ-901/903 可复盘 + REQ-703「不一致必须告警」需第二证据源；`record/codec.rs:49,68,87` | 细化（不改 REQ） |
 | D-P2-04 | 上行 `choose` 支持双通道：`choice_index:<int>`（首选）与 `action:"dahai 3p"`（澄清件 §6.3 示例）；**字符串解析在桥接 `actparse.rs`**，Python 侧不持有牌身份 | 强化 U6 / 依赖方向：牌身份只在 Rust 侧 | 细化 |
-| D-P2-05 | `wall_from_seed(seed,mode)` 落 `engine-bridge/src/wallgen.rs`（引擎无此 API），PRNG **复刻** `vendor/…/benches/algorithm_perf.rs:40-68` 的 `SplitMix64` + `below()` 拒绝采样 + `shuffle()` 降序 Fisher-Yates，常量逐字节一致 | REQ-201「同 seed 两次牌山逐元素相同」；不引入新依赖 | 细化 |
+| D-P2-05 | `wall_from_seed(seed,mode)` 落 `engine-bridge/src/wallgen.rs`（引擎无此 API），PRNG **复刻** `vendor/…/benches/algorithm_perf.rs:40-68` 的 `SplitMix64` + `below()` 拒绝采样 + `shuffle()` 降序 Fisher-Yates，常量逐字节一致；**不沿用** `examples/engine_stress.rs:11-24` 的 LCG（其牌山不可与桥接共享，违反 REQ-201） | REQ-201「同 seed 两次牌山逐元素相同」；不引入新依赖 | 细化 |
 | D-P2-06 | 复盘视图 = 「按 `events.jsonl` 重放到第 n 步 → `project_state`」，**不落盘视图**；`N` = 已处理批次（`message_processed`）行数 | REQ-703 + `record/validate.rs:739`（`verify_replay`） | 细化 |
 | D-P2-07 | 定时器用**单线程最小堆**（`heapq`）+ 一条定时线程，不用「每座位一个 `threading.Timer`」 | 避免 4 座位 × N 局线程爆炸；三档超时可被单线程精确排序 | 细化 |
 | D-P2-08 | `replay_chain` 摘要按步 O(1) 计算（`sha256(prev_digest || canonical(processed_line))`），单局 ≈150 步 ≈150 次短哈希，预算 <1ms/局 | §8.2 预算；避免「每步重算整局 `record::fingerprint`」的 O(n²) | 细化 |
 
-### 1.4 设计假设与开发首件实测点（承接 P1 §1.4，新增 A-7~A-9）
+### 1.3.1 D-P2-01 两种取值的下游影响（供评审一次性裁定；本轮不自行拍定）
+
+| 口径项 | **方案 A：`Locked` 也执行 I1~I6**（本设计当前取值，按 ESC-001） | **方案 B：`Locked` 跳过校验**（按 P1 §5.2.1 括注） |
+|---|---|---|
+| `step.invariant` 是否出现于 `Locked` 回执 | 是（`failed` 通常 `null`；仅真违规时非 `null`） | 否（字段省略或 `null`，语义为「未校验」） |
+| `invariant.seq` 递增次数 | 每次 `submit`（含 `Locked`）+1 | 仅 `Accepted` / `Rejected` 路径 +1 |
+| 「迁移次数」定义（D-P2-02） | = `submit` 次数 | = `submit` 次数 − `Locked` 次数 |
+| `[invariant]` 日志行数 | == `submit` 次数 | == 非 `Locked` 的 `submit` 次数 |
+| TP-005 ① 断言文字 | 「执行次数 == 迁移次数 == `submit` 次数」 | 「执行次数 == 迁移次数；迁移次数 = `submit` 次数 − `Locked` 次数」 |
+| DTC-005 步骤/预期 | 读 `invariant.seq` 最大值与 `submit` 计数**直接相等** | 需额外统计 `Locked` 次数后相减再比较 |
+| WB-037 断言 | `seq == submit` 调用次数 | `seq == submit` 调用次数 − `Locked` 次数 |
+| 对 REQ-105 字面的符合性 | 完全符合「每次状态迁移后校验」（`ResponseLocked` 即状态迁移，`flow.rs:162-164` 确有该变更） | 需在评审记录中论证「`Locked` 不计入迁移」；引擎确实产生了 `ResponseLocked` 变更，论证成本较高 |
+| §7.1 状态表对应行 | 保留「`submit_result(Locked)` 行含守卫 ②`failed==null`」 | 该行守卫改为「跳过 ②」，其余不变 |
+| 实现改动量（相对本设计） | 0（当前已按此写） | F-006 调用点 1 处 + F-052 守卫 1 处 + WB-037/DTC-005 断言文字各 1 处；**W1~W5 规则不变** |
+| 主要风险 | 若评审认为 `Locked` 不属于「状态迁移」，则 TP-005 口径需回改一次 | 若评审认为 ESC-001 优先，则 `Locked` 期间存在「状态已变但未校验」的窗口，与裁决字面冲突 |
+
+> 结论：两条路径的**执行层影响都很小且已列全**（均为「计数口径 + 1 处守卫 + 1 条断言文字」级别），不改变任何 REQ 判据、W1~W5 规则、`invariant{}` 的产出方唯一性（ESC-003）与 §7 的其余 51 行状态转移。评审择一即闭环，无需返工设计骨架。
+
+### 1.4 设计假设与开发首件实测点（承接 P1 §1.4）
 
 | 编号 | 假设 | 若不成立的影响 | 开发首件验证点 | 回退 |
 |---|---|---|---|---|
 | A-1~A-6 | 同 P1 §1.4（GNU 目标、TMP 可写、vendor 指纹可算、网络、版本字符串、**每步全量校验后单局仍 <2ms**） | 同 P1 | 同 P1（M0 逐条 `req_verify`） | 同 P1（A-6 超支按 §1.5 提请重裁，不放宽） |
-| **A-7** | P1 §3.3/§4.1 引用的 `vendor/riichi-mahjong/examples/{b01,engine_stress,verify_extra}.rs` 与 `verify/python/{t2_fixed,t3_probe,t4_flow,t1_score,b01_test,introspect,introspect_pyriichi}.py` **盘上不存在**（§4.2 实测） | B01/万局压测/对拍入口须**等价重建**（不影响任何 REQ/TP 判据） | M0：`glob` 复核 + 用 `benches/fixtures/*.jsonl` 与 `verify/vendor/mahjong` 验证重建入口等价 | 全部在 `engine-bridge/examples/` 与 `scripts/golden_gen.py` 重建；vendor 零写入 |
-| **A-8** | `vendor/riichi-mahjong/benches/fixtures/{ron,sanma,kan-riichi-pon}.jsonl` 是合法 `RecordLine` JSONL（首行 `header`，其后 `event`），可被 `record::decode_jsonl` 直接解析 | REQ-804 一致性用例夹具来源失效，改为自生成 | M0：`example case_runner` 解析三份夹具并跑通 | 用 `wanju_stress` 自生成用例替代 |
-| **A-9** | `algorithm_perf.rs:40-68` 的 `SplitMix64/below/shuffle` 可复刻（纯 std，无外部依赖） | `wall_from_seed` 需另定 PRNG（须评审） | M0：复刻后对 `seed=0x6d61686a6f6e6701` 断言前 8 个输出固定值 | 改为显式记录 PRNG 常量表并由评审确认 |
+| **A-7（v2 已按实测改写）** | `vendor/…/examples/{b01,engine_stress,verify_extra}.rs`（60/167/62 行）、`vendor/…/tests/*.rs`（4 个 `[[test]]`）、`verify/python/*.py`（7 个）、`verify/results/*.txt`（7 个）**全部在盘可直接复用**（§4.2 复核）；假设可在 **vendor 零写入**前提下复用＝「**复制到自有工程后改造**」而非原地修改 | 若某个复用必须原地改 vendor（例如往 vendor `Cargo.toml` 加 `[[example]]`），会破坏 C5 内容指纹、使 REQ-102 基线失效 | M0：复制改造后跑 F-024/F-025/F-026/F-148，且 `git status vendor/` 必须为空、`verify/README.md` 与 `verify/results/*` 未被覆盖 | 若必须原地改：改为「在 `engine-bridge/` 内自建同名 example 并保持算法等价」，并登记为偏离提请评审 |
+| **A-8（v1 补充发现，保留）** | `vendor/riichi-mahjong/benches/fixtures/{ron,sanma,kan-riichi-pon}.jsonl` 是合法 `RecordLine` JSONL（首行 `header`，其后 `event`），可被 `record::decode_jsonl` 直接解析 | REQ-804 一致性用例夹具来源失效，改为自生成 | M0：`example case_runner` 解析三份夹具并跑通 | 用 `wanju_stress` 自生成用例替代 |
+| **A-9（v1 补充发现，保留）** | `benches/algorithm_perf.rs:40-68` 的 `SplitMix64/below/shuffle` 可复刻（纯 std，无外部依赖） | `wall_from_seed` 需另定 PRNG（须评审） | M0：复刻后对 `seed=0x6d61686a6f6e6701` 断言前 8 个输出固定值 | 改为显式记录 PRNG 常量表并由评审确认 |
+| **A-10（v2 新增）** | `verify/python/t2_fixed.py:222` 把输出硬编码写到 `D:\majiang\verify\results\t2_out.txt`；该目录**存在且可写**（7 个历史输出） | 若直接复用而不改路径，会覆盖既有验证留档（RA-18 的对照基线被破坏） | M0：`golden_gen.py --out data/golden --keep-original-out`，跑完核对 `verify/results/*.txt` 的 mtime/内容未变 | 输出到 `data/golden/` 且默认不写 `verify/results/`；需要历史对照时显式 `--also-write-legacy` |
 
 ### 1.5 与一阶段的口径保持声明
 
@@ -112,9 +137,9 @@
 | F-002 | `engine-bridge/src/lib.rs` | 库根：模块声明与 `pub use`（tests/examples 复用同一实现） | FP-005 |
 | F-003 | `engine-bridge/src/main.rs` | stdio 行循环：读一行 → `protocol` 解析 → 派发 → 写一行；`BufWriter` + 显式 `flush` | FP-007、FP-012 |
 | F-004 | `engine-bridge/src/protocol.rs` | 请求/响应帧 `serde` 结构；`deny_unknown_fields`；单行 ≤4KB 校验 | FP-020 |
-| F-005 | `engine-bridge/src/driver.rs` | 窗口推进原语 `next/options/submit`；`Locked` 语义；`pending` 重算；幂等键只读校验 | FP-007、FP-008、FP-009 |
+| F-005 | `engine-bridge/src/driver.rs` | 窗口推进原语 `next/options/submit`；`Locked` 语义；`pending` 重算；幂等键只读校验（**驱动骨架取自 `examples/engine_stress.rs:38-115` 的 `play()`**） | FP-007、FP-008、FP-009 |
 | F-006 | `engine-bridge/src/invariants.rs` | **REQ-105 每步 I1~I6 全量校验唯一实现** + `seq` + 逐项 µs + `InvariantReport`；桥接与万局压测共用 | FP-004、FP-005 |
-| F-007 | `engine-bridge/src/wallgen.rs` | `wall_from_seed`（SplitMix64+shuffle）、`round_seed`、`tile_sequence`、显式序列校验 | FP-006 |
+| F-007 | `engine-bridge/src/wallgen.rs` | `wall_from_seed`（SplitMix64+shuffle，**复刻 `benches/algorithm_perf.rs:40-68`**）、`round_seed`、`tile_sequence`、显式序列校验 | FP-006 |
 | F-008 | `engine-bridge/src/project.rs` | `PlayerViewV1`（22 字段）/`GodViewV1` 组装：只调 `EventTracker::for_seat`/`project_state`/`shanten`/`waits` | FP-012、FP-013、FP-014 |
 | F-009 | `engine-bridge/src/snapshot.rs` | 快照捕获/校验/恢复（`Engine::from_state`）+ 状态摘要 | FP-041 |
 | F-010 | `engine-bridge/src/record_out.rs` | `RecordLine` 产出（`encode_line`）、`replay_chain` 步摘要、结算片段 | FP-040、FP-041 |
@@ -126,17 +151,17 @@
 | F-016 | `engine-bridge/tests/driver_locked.rs` | `Locked` → break → 同窗口继续 / 窗口变化 / AwaitWall / Finished 四分支 | FP-007 |
 | F-017 | `engine-bridge/tests/window_and_idempotency.rs` | `WrongWindow`→`STALE_WINDOW`；`AlreadyLocked`；幂等键 | FP-008、FP-019 |
 | F-018 | `engine-bridge/tests/wallgen_seed.rs` | 同 seed 同牌山、异 seed 异、边界 seed、136 长度、赤五 | FP-006 |
-| F-019 | `engine-bridge/tests/project_isolation.rs` | 22 字段双向相等；V1/V2/V3；`invariant{}` 不入 view | FP-012、FP-013 |
+| F-019 | `engine-bridge/tests/project_isolation.rs` | 22 字段双向相等；V1/V2/V3；`invariant{}` 不入 view（`decode_jsonl + apply_mjai_event` 形态借鉴 `vendor/…/tests/replay_tracking.rs:7-13`） | FP-012、FP-013 |
 | F-020 | `engine-bridge/tests/snapshot_and_record.rs` | 快照往返、`validate_snapshot_fields` 失败、chain 摘要、`decode_jsonl_recovering_tail` | FP-040、FP-041 |
 | F-021 | `engine-bridge/tests/protocol_frames.rs` | 帧解析/拒未知字段/超长行/错误码映射 | FP-020 |
-| F-022 | `engine-bridge/tests/b01_majsoul.rs` | B01 四用例精确断言 | FP-002 |
+| F-022 | `engine-bridge/tests/b01_majsoul.rs` | B01 四用例精确断言（**移植自 `examples/b01.rs`，预设改 majsoul**） | FP-002 |
 | F-023 | `engine-bridge/tests/stdio_e2e.rs` | 起进程走 `new→wall→submit×N→Finished` 全链路 | FP-007、FP-024 |
-| F-024 | `engine-bridge/examples/b01_majsoul.rs` | B01 四用例可执行回归（**等价重建**，A-7） | FP-002 |
-| F-025 | `engine-bridge/examples/wanju_stress.rs` | 10000 局压测，链接 `src/invariants.rs`；输出局数/均值/P50/P95/I1~I6 逐项 µs | FP-003、FP-004、FP-005 |
-| F-026 | `engine-bridge/examples/speed_probe.rs` | 性能探针（向听/算番/投影/校验单项耗时） | FP-004 |
+| F-024 | `engine-bridge/examples/b01_majsoul.rs` | B01 四用例可执行回归：**复制 `examples/b01.rs` 后改造**（`tenhou`→`majsoul`，`println!`→断言，子/亲分别断言） | FP-002 |
+| F-025 | `engine-bridge/examples/wanju_stress.rs` | 10000 局压测：**复制 `examples/engine_stress.rs` 后改造**（500→10000、指纹 `format!("{:?}")`→SHA-256、接入 `src/invariants.rs`、输出 P50/P95 与 I1~I6 逐项 µs） | FP-003、FP-004、FP-005 |
+| F-026 | `engine-bridge/examples/speed_probe.rs` | 性能探针：**复制 `examples/verify_extra.rs` 后改造**（保留向听/算番 10 万次探针与 `for_seat` 冒烟，补投影与校验单项耗时） | FP-004 |
 | F-027 | `engine-bridge/examples/replay_ref.rs` | **独立二进制**：读 `events.jsonl` → `verify_replay` → 输出第 n 步 22 字段视图（U4 参照） | FP-033 |
 | F-028 | `engine-bridge/examples/case_runner.rs` | REQ-804 用例独立运行（固定牌山+期望合法集 / 非法动作+期望错误码） | FP-038 |
-| F-029 | `engine-bridge/examples/determinism_check.rs` | 同 `(seed,rules,actions)` 重放 100 次、输出 100 个指纹 | FP-003 |
+| F-029 | `engine-bridge/examples/determinism_check.rs` | 同 `(seed,rules,actions)` 重放 100 次、输出 100 个指纹：**改造自 `examples/engine_stress.rs:129-138` 的确定性段** | FP-003 |
 | F-030 | `engine-bridge/examples/sample_compare.rs` | REQ-802 抽样 ≥200 例的用例生成与逐例输出（供 golden 比对） | FP-036 |
 
 ### 2.3 MOD-002~MOD-009、MOD-012 文件清单（Python `src/rimj/`，36 文件，仅标准库）
@@ -150,7 +175,7 @@
 | F-044 | `src/rimj/telemetry/metrics.py` | `commit_seq`/`invariant_seq`/P50/P95 收集，`/healthz` 取值 | FP-039 |
 | F-045 | `src/rimj/contracts/messages.py` | 上/下行帧解析与构造；`StepReceipt`（frozen dataclass，`failed` 只读） | FP-012、FP-020 |
 | F-046 | `src/rimj/contracts/errors.py` | 错误码表（13 应用码 + 5 关闭码）、中文文案、终止性、`code_for` | FP-020、FP-043 |
-| F-047 | `src/rimj/contracts/view_schema.py` | `VIEW_FIELDS`（22 名唯一真相）、`validate_view`、`assert_schema_version` | FP-012、FP-013 |
+| F-047 | `src/rimj/contracts/view_schema.py` | `VIEW_FIELDS`（22 名唯一真相）、`validate_view`、`assert_schema_version`（字段清单核对可利用 `verify/python/introspect.py` 输出） | FP-012、FP-013 |
 | F-048 | `src/rimj/contracts/actions.py` | 上行动作串→`Choice`（**仅转发**，解析归桥接）；`action_labels` | FP-015、FP-028 |
 | F-049 | `src/rimj/bridge/client.py` | 行协议：`request(msg,timeout_ms)`（`id` 关联 + 单飞锁）、`invariant_seq` 跟踪 | FP-023、FP-041 |
 | F-050 | `src/rimj/bridge/lifecycle.py` | 子进程启动/探活/心跳（500ms `ping`、2s 超时）/EOF（**不自动重启**） | FP-023 |
@@ -213,7 +238,7 @@
 | F-105 | `tests/unit/test_config.py` | 参数解析、默认值、非法值 | FP-016 |
 | F-106 | `tests/isolation/test_layering.py` | 分层 import 图 + 标准库白名单（禁 5 个第三方） | FP-020 |
 | F-107 | `tests/isolation/test_web_refs.py` | `web/**` 标识符黑名单（U6） | FP-027 |
-| F-108 | `tests/isolation/test_project_boundary.py` | `project.rs` 不出现 `GameState` 字段访问 | FP-014 |
+| F-108 | `tests/isolation/test_project_boundary.py` | `project.rs` 不出现 `GameState` 字段访问 + `vendor/**` 零写入 diff | FP-014 |
 | F-109 | `tests/isolation/test_invariant_single_source.py` | **职责级单源门禁 R1~R7**（§12.5） | FP-005、FP-037 |
 | F-110 | `tests/isolation/test_v1.py` | V1 不含他家手牌 | FP-013 |
 | F-111 | `tests/isolation/test_v2.py` | V2 不含牌山/顺序 | FP-013 |
@@ -242,17 +267,17 @@
 | F-134 | `tests/consistency/cases.py` | 用例集（固定牌山+期望合法集 / 非法动作+期望错误码） | FP-036、FP-038 |
 | F-135 | `tests/fakes/fake_bridge.py` | 回放预录 JSONL（含 `invariant{}`），测试不依赖 Rust 构建 | FP-007 |
 | F-136 | `tests/fakes/fake_ws.py` | 原始字节级 WS 客户端（打帧层） | FP-017 |
-| F-137 | `tests/fixtures/mjai/*.jsonl` | 夹具：复用 `benches/fixtures/*.jsonl`（A-8）+ 自生成 | FP-035、FP-038 |
+| F-137 | `tests/fixtures/mjai/*.jsonl` | 夹具：复制 `benches/fixtures/*.jsonl`（A-8）+ 自生成 | FP-035、FP-038 |
 | F-138 | `tests/conftest.py` | 路径注入、临时记录目录、超时夹具 | — |
 | F-140 | `scripts/env.ps1` | 固化 `CARGO_HOME/RUSTUP_HOME/PATH/TMP/TEMP/CARGO_TARGET_DIR` + 目标三元组；TMP 三级探测 | FP-001 |
-| F-141 | `scripts/build.ps1` | `cargo +… build/test --all-features` 封装、退出码透传 | FP-001 |
+| F-141 | `scripts/build.ps1` | `cargo +… build/test --all-features` 封装、退出码透传（**含 vendor 的 4 个 `[[test]]`**） | FP-001 |
 | F-142 | `scripts/serve.ps1` | `-Port/-Seed/-Preset/-Players` → `python -X utf8 -m rimj.main` | FP-016 |
 | F-143 | `scripts/test.ps1` | unit/integration/isolation/consistency 聚合入口 | FP-001 |
-| F-144 | `scripts/hash_vendor.py` | tar.gz SHA-256 + `src/**`+`Cargo.lock` 清单 → `docs/…/vendor-lock.md` | FP-001 |
+| F-144 | `scripts/hash_vendor.py` | tar.gz SHA-256 + `src/**`+`Cargo.lock`+`examples/**`+`tests/**` 清单 → `docs/…/vendor-lock.md` | FP-001 |
 | F-145 | `scripts/stress_engine.ps1` | 万局压测封装（解析逐项 µs） | FP-004 |
 | F-146 | `scripts/stress_session.ps1` | 千局会话压测封装（P50/P95） | FP-039 |
 | F-147 | `scripts/stress_link.ps1` | 链路 100 局封装 | FP-039 |
-| F-148 | `scripts/golden_gen.py` | 用 `verify/vendor/mahjong` 2.3.0 复算 B02~B14 → `data/golden/` | FP-035 |
+| F-148 | `scripts/golden_gen.py` | **复制改造自 `verify/python/t2_fixed.py`**：保留 B01+役种覆盖断言框架与 `../vendor` 定位，追加 `--json/--compare`，输出改 `data/golden/`（默认不覆盖 `verify/results/`） | FP-035 |
 | F-149 | `scripts/privacy_scan.ps1` | `data/records/` + `data/logs/` 白名单扫描 | FP-043 |
 
 **孤儿核查**：43 个 FP 每个至少挂 1 个模块 + 1 个文件（§11.1）；131 个文件每个都挂到某个 MOD 与至少 1 个 FP（`F-040`/`F-138` 为纯基础设施，随宿主 MOD 计入）。文件数：MOD-001=30、MOD-002=3、MOD-003=6、MOD-004=3、MOD-005=5、MOD-006=4、MOD-007=4、MOD-008=4、MOD-009=2、MOD-010=6、MOD-011=64、MOD-012=5 → 合计 136 行（含 5 行包级合并行），去重后 **131 个文件**。
@@ -288,7 +313,7 @@
 | IF-B13 | rs→py | `error{t:"error",id,code:str,detail:str,fatal:bool}` | `fatal=true` → 会话转 `Failed` |
 | IF-B14 | py→rs | `bye{t:"bye",id}` | 子进程退出；`close()` 幂等 |
 
-**`invariant{}`（`step` 内，产出方唯一 = `engine-bridge/src/invariants.rs`）**：`{source:"engine-bridge", seq:u32, checked:["I1".."I6"], failed:null|"I1".."I6", us:{"I1":u32,…,"I6":u32}, detail:null|str}`。`seq` 与 `submit` 次数 1:1（D-P2-02）；`failed != null` ⇒ 该步不落地、会话转 `Failed`（`INVARIANT_VIOLATED`），不重试、不降级、不写结算；`Locked` 也带该对象（D-P2-01）；**不得**出现在任何下发浏览器的帧里（TP-018）。
+**`invariant{}`（`step` 内，产出方唯一 = `engine-bridge/src/invariants.rs`）**：`{source:"engine-bridge", seq:u32, checked:["I1".."I6"], failed:null|"I1".."I6", us:{"I1":u32,…,"I6":u32}, detail:null|str}`。`seq` 与 `submit` 次数 1:1（D-P2-02；若 D-P2-01 裁定为方案 B，则改为 `submit − Locked`）；`failed != null` ⇒ 该步不落地、会话转 `Failed`（`INVARIANT_VIOLATED`），不重试、不降级、不写结算；`Locked` 是否携带该对象由 D-P2-01 裁定（§1.3.1）；**任何情况下不得**出现在下发浏览器的帧里（TP-018）。
 
 ### 3.3 Rust 内部接口（IF-R01~IF-R18）
 
@@ -447,10 +472,11 @@
 
 | 复核项 | 证据 | 结论 |
 |---|---|---|
-| 根层是否已有我方工程 | `glob` 根层：仅 `.rust/`、`vendor/`、`verify/`、`docs/`、`.requirements/` | **无 `Cargo.toml`/`pyproject.toml`/`package.json`**；项目未初始化 |
-| 业务代码 | `glob {src,engine-bridge,web,tests,scripts,data}/**/*` | **0 个文件**（全部本次新建） |
-| 引擎源码 | `glob vendor/riichi-mahjong/**/*` → 115 路径；`Cargo.toml` 已核对 | 存在，可只读调用 |
-| 验证资产 | `glob verify/**/*` → 仅 `README.md` + `vendor/{mahjong,pyriichi}` | 见 §4.2 事实差异 |
+| 根层是否已有我方工程 | `glob(path=D:\majiang, **/*)` 根层：`.rust/`、`vendor/`、`verify/`、`docs/`、`.requirements/` | **无 `Cargo.toml`/`pyproject.toml`/`package.json`**；项目未初始化 |
+| 我方业务代码 | `glob(path=D:\majiang, {src,engine-bridge,web,tests,scripts,data}/**/*)` | **0 个文件**（全部本次新建） |
+| 引擎源码 + 示例 + 测试 | `glob(path=D:\majiang, vendor/riichi-mahjong/**/*)` → 115+ 路径；`vendor/riichi-mahjong/examples/*` → 3；`vendor/riichi-mahjong/tests/*` → 4 | 存在，可只读复用（§4.2） |
+| 验证资产 | `glob(path=D:\majiang, verify/python/*)` → 7；`**/verify/results/*` → 7 | 存在，可复用（§4.2） |
+| 文档记载但确实不在盘 | `glob(path=D:\majiang, verify/*)` → 仅 `README.md`（无 `rustup-init.exe`）；`vendor/riichi-mahjong/target/**` → 0 | 2 项（1 项未归档 + 1 项按计划清理） |
 
 **本设计引用的引擎 API 证据（逐条可复核）**
 
@@ -469,81 +495,109 @@
 | 快照恢复 | `src/engine/flow.rs:37-43`、`src/engine/state.rs:179` |
 | mjai 词表 | `src/mjai.rs:18-105,221,237,255,296` |
 | majsoul 预设 | `src/rules/presets.rs:444`、`:160-166,203-217,1027` |
-| PRNG（D-P2-05 复刻源） | `benches/algorithm_perf.rs:40-68` |
+| **可复用示例（驱动骨架）** | `examples/engine_stress.rs:38-115`（`play()`）、`:57`（50000 步上限）、`:94-103`（**`Locked => break`**，`:97`）、`:113`（指纹 `format!("{:?}")`）、`:129-138`（确定性段）、`:141,146`（500 局循环） |
+| **可复用示例（B01）** | `examples/b01.rs:9-50`（`run()`）、`:10`（`GameConfig::tenhou`，复用需改 `majsoul`）、`:18`（宝牌 `SOU_4`）、`:53-59`（四例期望） |
+| **可复用示例（探针）** | `examples/verify_extra.rs:14-22`（向听 10 万次）、`:38-47`（算番 10 万次）、`:57-60`（`EventTracker::for_seat` 冒烟） |
+| **可复用测试形态** | `tests/replay_tracking.rs:7-13`（`decode_jsonl` + `apply_mjai_event`）、`:15-30`（mjai 事件驱动的和牌审计断言） |
+| **可复用验证脚本** | `verify/python/t2_fixed.py:6-7`（`../vendor` 定位）、`:15-19`（`ck()` PASS/FAIL 框架）、`:31-39`（mahjong 136 索引约定）、`:180-213`（B01+役种覆盖）、`:216-223`（汇总与输出） |
+| **引擎 [[test]] 声明** | `Cargo.toml:63-77`（`replay_import`/`replay_parsers`/`replay_tracking`/`mortal_integration`） |
+| PRNG（D-P2-05 复刻源） | `benches/algorithm_perf.rs:40-68`（`SplitMix64`/`below`/`shuffle`） |
 | 记录夹具（A-8） | `benches/fixtures/{ron,sanma,kan-riichi-pon}.jsonl`：首行 `{"header":{"config":…}}`，其后 `{"event":{"message_received"\|"message_processed":…}}` |
 
-### 4.2 与 P1 输入清单的事实差异（A-7，如实登记）
+### 4.2 输入清单核实（**v2 更正**：v1 的「缺失」结论已推翻）
 
-| P1 引用 | 盘上实测 | 处置 |
-|---|---|---|
-| `vendor/riichi-mahjong/examples/{b01,engine_stress,verify_extra}.rs` | **不存在**（`glob examples/*` → 0） | `F-024/F-025/F-026` 等价重建；B01 期望值改用澄清件 §2 REQ-101 四例数字断言 |
-| `verify/python/{t2_fixed,t3_probe,t4_flow,t1_score,b01_test,introspect,introspect_pyriichi}.py` | **不存在**（`glob verify/python/*` → 0） | golden 生成器改为 `F-148`（只用 `verify/vendor/mahjong` 2.3.0 + 标准库） |
-| `verify/results/`、`rustup-init.exe` | 不存在 | 不再引用 |
-| `vendor/riichi-mahjong/target/` | 不存在（已清理） | 构建产物固定 `.build/target` |
+**v2 结论：P1 §3.3/§4.1 与 feasibility E11 登记的验证资产全部在盘，P1 的复用计划成立；v1 §4.2 的「不存在」是 glob 用法导致的假阴性，不是盘上真缺。**
 
-> **影响面**：仅「可执行入口的来源」变化，**REQ-101/103/104/105 的判据数字与 TP 判据不动**；P1 §4.1 的复用结论在语义上仍成立（算法与格式复刻），措辞由「改 vendor 示例」改为「按公开 API 等价重建」。
+| 条目 | v1 错误结论 | **v2 复核（正）** | 复核命令（可重放） | 处置 |
+|---|---|---|---|---|
+| `vendor/…/examples/*.rs` | 不存在 | **存在 3 个**：`b01.rs`（60 行）、`engine_stress.rs`（167 行）、`verify_extra.rs`（62 行） | `glob(path=D:\majiang, vendor/riichi-mahjong/examples/*)` | **复制改造**为自有 3 个 example（RA-1~RA-3） |
+| `vendor/…/tests/*.rs` | 未单列 | **存在 4 个** `[[test]]`：`replay_import`/`replay_parsers`/`replay_tracking`/`mortal_integration` | `glob(path=D:\majiang, vendor/riichi-mahjong/tests/*)` + `Cargo.toml:63-77` | **原样复用**（271 项基线组成部分，RA-4/RA-13） |
+| `verify/python/*.py` | 不存在 | **存在 7 个**：`b01_test`/`introspect`/`introspect_pyriichi`/`t1_score`/`t2_fixed`/`t3_probe`/`t4_flow` | `glob(path=D:\majiang, verify/python/*)` | **复用 3 个 + 仅依据 4 个**（RA-5~RA-9） |
+| `verify/results/` | 不存在 | **存在 7 个历史输出**：`api_dump`/`pyriichi_api`/`b01_result`/`t1_out`/`t2_out`/`t3_out`/`t4_out` | `glob(path=D:\majiang, **/verify/results/*)` | **复用为「原输出不变」对照基线**（RA-18） |
+| `verify/rustup-init.exe` | 不存在 | **确实不存在**（`verify/` 顶层仅 `README.md`） | `glob(path=D:\majiang, verify/*)` | 不再引用（唯一真缺失） |
+| `vendor/…/target/` | 不存在 | **确实不存在**（`verify/README.md:153` 记载「已被清理」） | `glob(path=D:\majiang, vendor/riichi-mahjong/target/**)` | 正常状态；产物固定 `.build/target` |
+
+**工具用法教训（v2 记录，避免再犯）**：当 `path` 已指向子目录（如 `…/vendor/riichi-mahjong`）时，用相对 pattern（`examples/*`、`tests/*`、`python/*`、`{examples,tests}/**/*`）在本会话返回 **0 条**——这是 pattern 解析问题，**不能作为「盘上不存在」的证据**。正确做法：`path=D:\majiang` + 相对项目根 pattern（`vendor/riichi-mahjong/examples/*`），或先 `**/*` 再读全量清单（注意返回会被截断为 100 条，须读 spill 文件或改用更窄 pattern）。v1 据此把「0 条」误判为缺失，已在 v2 逐项复核并全部推翻。
 
 ### 4.3 受影响调用方 / 受影响测试 / 影响面
 
 | 维度 | 结论 |
 |---|---|
-| 受影响调用方 | **无**（无既有业务代码；`vendor/**` 与 `verify/**` 不被我方代码反向依赖） |
-| 被调用方（只读） | 引擎 `Engine/EventTracker/project_state/record::*/mjai::*/Wall` 与 `verify/vendor/mahjong` |
-| 受影响既有测试 | `vendor` 内联 271 项（**不改**，作 REQ-102 基线）；`verify/README.md` 三处过期段落需人工改写，无自动回归 |
-| 受影响文件 | 无（全部新建）；有**写入风险**的文件 = `vendor/**`（零写入，`F-108` + 目录 diff 断言守） |
-| 需回归的既有用例 | REQ-101/102/103/104/105（引擎基线五条）；改 `features`/目标三元组/`CARGO_TARGET_DIR`/`invariants.rs` 校验项集合/引擎快照 → 必须重跑（P1 §4.2 第 4 条不变） |
+| 受影响调用方 | **无**（无既有业务代码；`vendor/**` 与 `verify/**` 不被我方代码反向依赖，且我方**只读复制**、不原地改） |
+| 被调用方（只读复用） | 引擎 `Engine/EventTracker/project_state/record::*/mjai::*/Wall`；引擎 `examples/*.rs`（复制源）；引擎 `tests/*.rs`（原样跑）；`verify/python/t2_fixed.py`（改造源）；`verify/vendor/mahjong` 2.3.0 |
+| 受影响既有测试 | `vendor` 内联 `#[cfg(test)]` + 4 个 `[[test]]`（**不改**，作 REQ-102 基线）；`verify/python/*.py`（**不改**，复制后改造）；`verify/results/*.txt`（**不覆盖**，作对照基线） |
+| 受影响文件 | 无（全部新建）；**禁止写入**的文件 = `vendor/**`（零写入，`F-108` + 目录 diff 断言守）、`verify/**`（只读复制） |
+| 需回归的既有用例 | REQ-101/102/103/104/105（引擎基线五条）；改 `features`/目标三元组/`CARGO_TARGET_DIR`/`invariants.rs` 校验项集合/引擎快照 → 必须重跑（P1 §4.2 第 4 条不变）；**复用改造后须用 `verify/results/*.txt` 对照确认原输出不变**（P1 §4.1 对 `t2_fixed.py` 的明确要求） |
+| 文档待更新 | `verify/README.md` 需人工改写 **1 处**：§二 `TMP='D:\harnesstest\tmp'` 属旧工作区（本会话授权工作区 `D:\majiang`），**其余目录结构描述经 v2 复核准确**（`python/`、`results/`、`vendor/`、`examples/` 均在；仅 `rustup-init.exe` 不在盘） |
 
 ### 4.4 工具与回退说明
 
-`ci_codegraph_explore/query/impact`、`ci_ast_search` **本会话不可用**（工具集未提供）。回退 `read`/`grep`/`glob`，影响：拿不到跨模块调用图与 fan-in，只能做**符号级定位 + 引用点枚举**；本设计所有引擎证据均给 `文件:行号`（§4.1）。开发期若 `ci_*` 可用，须重跑 impact 复核 MOD-001~MOD-012 边界与 fan-in。
+`ci_codegraph_explore/query/impact`、`ci_ast_search` **本会话不可用**（工具集未提供）。回退 `read`/`grep`/`glob`，影响：拿不到跨模块调用图与 fan-in，只能做**符号级定位 + 引用点枚举**；本设计所有引擎证据均给 `文件:行号`（§4.1）。开发期若 `ci_*` 可用，须重跑 impact 复核 MOD-001~MOD-012 边界与 fan-in。**附带教训（§4.2）**：glob 的 0 结果必须先排除 pattern 用法问题，再作缺失判断。
 
 ---
 
 ## 5. 原流程改造设计
 
-**结论：无既有业务流程改造**（本项目新建，盘上 0 行业务代码）。本节对象是**验证资产与引擎能力的复用**，不是业务流程改造；所有落地代码写在新建目录内，**`vendor/**` 零写入**。**复用验证资产共 10 项**：盘上存在 8 项（直接复用 6 项、仅作依据 2 项），文档记载但盘上缺失 2 类（等价重建）。
+**结论：无既有业务流程改造**（本项目新建，盘上 0 行业务代码）。本节对象是**验证资产与引擎能力的复用**，不是业务流程改造；所有落地代码写在新建目录内，**`vendor/**` 与 `verify/**` 零写入**（只读复制）。
+
+**复用验证资产共 18 项，全部在盘**：直接复用/复制改造 **12 项**、仅作依据 **2 项**、明确不复用 **4 项**；另有文档记载但确实不在盘 **1 项**（`verify/rustup-init.exe`）与按计划清理 **1 项**（`vendor/…/target/`），均不计入复用清单。
 
 ### 5.1 改造表（逐项：改造前后、变更点、数据/状态、兼容/回滚）
 
 | 原流程步骤 | 现有实现/入口 | 改造后流程 | 变更点（文件/符号） | 数据/状态变化 | 兼容/回滚 |
 |---|---|---|---|---|---|
-| 窗口驱动主循环 | 无示例可改（A-7 缺失）；语义依据 `flow.rs:159-173` | 在 `driver.rs` 重建：`AwaitWall→Wall→Choose→按 pending 遍历→Locked 立即回外层 next()`；步数上限 50000；错误改结构化码 | 新增 F-005 `driver.rs`、F-052 `match.py`（不触碰 vendor） | 无既有数据；新建会话状态 | 兼容；回滚 = git 回退新增目录 |
-| B01 基准四用例 | A-7 缺失（P1 引用的 `examples/b01.rs` 不存在） | `examples/b01_majsoul.rs` 重建：`GameConfig::majsoul` + `from_tile_sequence` 固定牌山 + 四例精确断言 | F-024、F-022 | golden 期望值来自澄清件 §2（不动） | 兼容；回滚 = 删除 example |
-| 万局压测 | A-7 缺失（`engine_stress.rs` 不存在） | `examples/wanju_stress.rs`：500→10000 局；**链接同一 `src/invariants.rs`**；输出局数/均值/P50/P95/I1~I6 逐项 µs | F-025、F-006 | 计时口径含校验开销（不变） | 兼容；超 2ms 按 §1.5 提请重裁，**不放宽** |
+| B01 基准四用例 | `vendor/riichi-mahjong/examples/b01.rs`（60 行；`run()` `:9-50`，手牌串 `:53`，宝牌 `SOU_4` `:18`） | **复制为** `engine-bridge/examples/b01_majsoul.rs`：保留 `run()` 四例结构与牌串；`GameConfig::tenhou`（`:10`）→ `GameConfig::majsoul`；`println!` 期望改为**断言**（`agari_info` 的 `han/fu/base_points` 逐例断言，并分别断言子家 8000 / 亲家 12000）；同源断言移植到 `tests/b01_majsoul.rs` | 新增 F-024、F-022（**不改 vendor**） | 期望值来自澄清件 §2 REQ-101（不动）；预设 tenhou→majsoul（Q-002 取代） | 兼容；回滚 = 删新增 example/test |
+| 窗口驱动主循环 | `examples/engine_stress.rs:38-115`（`play()`：`AwaitWall→Wall`、`pending` 遍历、`:94-103` **`Locked => break`**、`:57` 50000 步上限、`:113` `format!("{:?}")` 指纹） | **复制骨架到** `src/driver.rs`（Rust 原语）+ `src/rimj/session/match.py`（循环与仲裁）：保留四分支骨架与步数上限；错误 `String` → 结构化错误码；指纹改 SHA-256（复用 `record::fingerprint`）；牌山来源 `build_wall` 的 LCG（`:11-35`）→ `wallgen::wall_from_seed` | 新增 F-005、F-052（**不改 vendor**） | 无既有数据；新建会话状态 | 兼容；回滚 = git 回退新增目录 |
+| 万局压测 | `examples/engine_stress.rs`（`:141-166` 500 局循环 + `:129-138` 确定性段） | **复制为** `examples/wanju_stress.rs`：500→10000 局；**接入 `src/invariants.rs` 的 I1~I6 + 逐项 µs**（原文件无校验）；输出局数/失败/均值/P50/P95；确定性段 → `examples/determinism_check.rs`（100 次重放 100 指纹） | F-025、F-029、F-006 | **计时口径含校验开销**（ESC-001，不变） | 兼容；超 2ms 按 §1.5 提请重裁，**不放宽**；回滚 = 删 example |
+| 性能与观测接口探针 | `examples/verify_extra.rs`（`:14-22` 向听 10 万次、`:38-47` 算番 10 万次、`:57-60` `for_seat` 冒烟） | **复制为** `examples/speed_probe.rs`：保留两段探针与 `for_seat` 冒烟；补投影单项耗时与 I1~I6 单项 µs | F-026 | 无 | 兼容；回滚 = 删 example |
+| 引擎自带回归基线 | `vendor/…/tests/{replay_import,replay_parsers,replay_tracking,mortal_integration}.rs`（`Cargo.toml:63-77` 的 `[[test]]`）+ 内联 `#[cfg(test)]` | **原样复用，零改动**：由 `scripts/build.ps1` 以 `cargo +… test --all-features` 跑；`CARGO_TARGET_DIR` 外置保证 vendor 零写入 | F-140、F-141（不触碰 vendor） | 无 | 兼容；回归 = REQ-102（TP-001，271 passed / 0 failed） |
 | 每步不变量校验 | 引擎无该能力（P1 新建） | `invariants.rs` 六项全量 + `seq` + 逐项 µs；桥接与压测共用 | F-006 | 新增 `invariant{}` 输出面 | 兼容；改校验项集合 = REQ-105 口径变更，须走变更流程 |
 | 座位投影 | `tracker.rs:279`、`projection.rs:209` | `project.rs` 组装 22 字段；只调公开 API | F-008、F-019 | 新增 `PlayerViewV1` 外发面 | 兼容 |
 | 记录持久化 | `record/codec.rs:49,68,87`、`record/types.rs:129` | 桥接产 `RecordLine` → Python `writer` 追加 + 提交边界 `flush` + 原子替换；尾行恢复用 `decode_jsonl_recovering_tail` | F-010、F-070、F-009 | 新增 `data/records/<seed>/` 五文件 + `replay_chain` | 兼容；flush 失败即中止（不降级） |
-| runner 两阶段持久化 | `src/runner/README.md:5,58-68` | **不复用**（P1 D-3）：与 P95<50ms 冲突、超出需求持久化边界 | — | 无 | 保留升级路径 |
+| 记录夹具复用 | `benches/fixtures/{ron,sanma,kan-riichi-pon}.jsonl`（`RecordLine` 格式） | 复制到 `tests/fixtures/mjai/`，作一致性用例与 `recovering_tail` 回归夹具 | F-137、F-028、F-020 | 新增 `tests/fixtures/mjai/` | 兼容；回滚 = 删复制件 |
+| golden 复算 | `verify/python/t2_fixed.py`（224 行；`:6-7` `../vendor` 定位、`:15-19` `ck()` 框架、`:31-39` 136 索引约定、`:180-213` B01+役种覆盖、`:220-223` 输出到 `verify/results/t2_out.txt`） | **复制为** `scripts/golden_gen.py`：保留 `ck()` 断言框架与 B01+役种覆盖；输出改 `data/golden/*.json`（`--json`）；加 `--compare` 子命令供 REQ-802 双向比对；**默认不写 `verify/results/`**（保护 RA-18 对照基线），需历史对照时显式 `--also-write-legacy`；去掉 pyriichi 分支 | F-148 | 新增 `data/golden/*.json`；`verify/results/*` 保持不变 | 兼容；回归 = REQ-801/802（TP-054/055）；回滚 = 删 `data/golden/` |
+| 历史输出对照 | `verify/results/*.txt`（7 个） | **只读比对**：改造后跑一次 `t2_fixed` 语义等价用例，与 `b01_result.txt`/`t2_out.txt` 对照，确认原输出不变（P1 §4.1 对该脚本的明确要求） | 不产生新文件 | 无 | 兼容；若输出变化须记录差异并说明原因 |
+| 字段清单核对 | `verify/python/introspect.py`、`introspect_pyriichi.py`（API 转储） | **复用为核对工具**：其输出用于交叉核对 `PlayerViewV1` 22 字段与引擎公开面是否漂移，附在 `docs/…/vendor-lock.md` 评审证据 | F-047（评审证据） | 无 | 兼容 |
+| pyriichi 能力探测 | `verify/python/t3_probe.py` | **不复用**：其价值是**选型结论证据**（牌山注入失败），不进生产、不进回归 | — | 无 | 无 |
+| pyriichi 流程压测 | `verify/python/t4_flow.py` | **不复用**：3.7s/局、牌山注入失败、与三档压测无关 | — | 无 | 无 |
+| 早期版本脚本 | `verify/python/t1_score.py`、`b01_test.py` | **不复用**（历史版，已被 `t2_fixed.py` 取代），仅在评审时作演进对照 | — | 无 | 无 |
+| 外部决策方进程 | `src/mortal/process.rs:35,56-67` | 借鉴形态（`reply_timeout`/崩溃即故障），Python `subprocess` 重写 | F-068 | 新增座位子进程 | 兼容；不复用 tokio 实现 |
 | 快照恢复 | `flow.rs:37-43`、`state.rs:179` | `snapshot.rs` 捕获/校验；Python 原子写；仅人工重启后恢复 | F-009、F-056 | 新增 `snapshot.json` | 兼容；不做自动自愈 |
-| mjai 编解码 | `mjai.rs:18-105,221,237,255,296` | 桥接把 `GameChange` 映射为 mjai `Event` 下发；字段名原样 | F-008、F-045 | 新增 `event` 帧 | 兼容（不改 mjai 字段名） |
-| 外部决策方进程 | `mortal/process.rs:35,56-67` | 借鉴形态（`reply_timeout`/崩溃即故障），Python `subprocess` 重写 | F-068 | 新增座位子进程 | 兼容；不复用 tokio 实现 |
-| golden 复算 | A-7 缺失（`verify/python/t2_fixed.py` 不存在） | `scripts/golden_gen.py`：`sys.path` 指 `verify/vendor`，输出 JSON 到 `data/golden/` | F-148 | 新增 `data/golden/*.json` | 兼容 |
+| mjai 编解码 | `mjai.rs:18-105,221,237,255,296`；形态借鉴 `tests/replay_tracking.rs:7-13` | 桥接把 `GameChange` 映射为 mjai `Event` 下发；字段名原样 | F-008、F-045 | 新增 `event` 帧 | 兼容（不改 mjai 字段名） |
 | 一致性用例独立运行 | 无 | `tests/consistency/__main__.py` + `examples/case_runner.rs` 双入口，退出码 0 | F-133、F-134、F-028 | 新增 `data/cases/*.json` | 兼容 |
 | Web 服务（静态+长连接+复盘） | 本机无 WS 库 | `http.server` 静态 + 自研 RFC6455 + `/replay/*` 只读 | F-061~F-065 | 新增 HTTP/WS 面 | 兼容；无历史包袱 |
-| 271 项引擎测试 | `cargo test --all-features` | 原样跑；产物落 `.build/target`，保 vendor 零写入 | F-140、F-141 | 无 | 兼容 |
-| 记录夹具复用 | `benches/fixtures/*.jsonl` | `decode_jsonl` 直读作一致性用例与恢复回归夹具 | F-137、F-028 | 新增 `tests/fixtures/mjai/` | 兼容 |
 
-### 5.2 复用资产清单（10 项，逐项复用方式）
+### 5.2 复用资产清单（18 项，全部在盘；逐项复用方式到符号/行级）
 
-| 复用编号 | 资产 | 盘上状态 | 复用方式 | 落点文件 | 回归 |
+| 复用编号 | 资产 | 盘上状态 | 复用方式（具体到符号/行号） | 落点文件 | 回归 |
 |---|---|---|---|---|---|
-| RA-1 | `verify/vendor/mahjong` 2.3.0 | 存在 | **直接复用**：B02~B14 golden 复算 + 抽样 ≥200 例双向比对 | F-148、F-030、F-134 | REQ-801/802（TP-054/055） |
-| RA-2 | `vendor/riichi-mahjong/src/**` 公开 API | 存在 | **直接复用**：桥接只调 `Engine/EventTracker/project_state/record::*/mjai::*/Wall` | F-003~F-011 | REQ-101/103/104/105/201~206/301~304 |
-| RA-3 | 引擎内联 `#[cfg(test)]` 271 项 | 存在 | **直接复用**：`cargo +… test --all-features` 作 REQ-102 基线 | F-140、F-141 | REQ-102（TP-001） |
-| RA-4 | `benches/fixtures/{ron,sanma,kan-riichi-pon}.jsonl` | 存在（`RecordLine` JSONL，578 行等） | **直接复用**：`decode_jsonl` 解析 → 一致性用例夹具、`recovering_tail` 回归、`replay_ref` 交叉验证 | F-137、F-028、F-020 | REQ-804/902/703 |
-| RA-5 | `benches/algorithm_perf.rs:40-68` | 存在 | **直接复用（算法复刻）**：`SplitMix64`+`below`+`shuffle` 常量逐字节复刻 | F-007 | REQ-201（TP-007） |
-| RA-6 | `src/record/README.md` + `src/runner/README.md` | 存在 | **直接复用（依据）**：取 `decode_jsonl_recovering_tail` 的「未提交尾行」语义作 REQ-902 口径；runner 两阶段持久化不复用（D-3） | F-009、F-020、F-056 | REQ-902（TP-061） |
-| RA-7 | `verify/vendor/pyriichi` 0.1.1 | 存在 | **不复用**（仅历史证据）：牌山注入失败、3.7s/局 | — | 无 |
-| RA-8 | `verify/README.md` | 存在 | **不复用（仅依据）**：验证结论留档；3 处过期/不存在引用须改写（§4.3） | 文档 | 无 |
-| RA-9 | `vendor/…/examples/*.rs` | **缺失** | **等价重建**：B01、万局压测、性能探针 | F-024、F-025、F-026 | REQ-101/104/105 |
-| RA-10 | `verify/python/*.py` | **缺失** | **等价重建**：golden 生成器（仅 `mahjong` 2.3.0 + stdlib） | F-148 | REQ-801/802 |
+| RA-1 | `vendor/…/examples/b01.rs`（60 行） | 在盘 | **复制改造**：保 `run()`（`:9-50`）四例结构与牌串 `"567m22567p567s66z"`（`:53`）、宝牌 `SOU_4`（`:18`）；`:10` `tenhou`→`majsoul`；期望改断言（子 8000/亲 12000 分别断言） | F-024、F-022 | REQ-101 / FP-002 / TP-002 |
+| RA-2 | `vendor/…/examples/engine_stress.rs`（167 行） | 在盘 | **复制改造**：`play()`（`:38-115`）四分支骨架、`Locked => break`（`:97`）、50000 步上限（`:57`）逐字保留 → `driver.rs`/`match.py`；`:113` 指纹改 SHA-256；`:11-35` LCG 牌山 → `wallgen`（D-P2-05）；`:141` 500→10000 局；接入 `invariants.rs`；`:129-138` 确定性段 → `determinism_check.rs` | F-005、F-025、F-029、F-006 | REQ-103/104 / FP-003/004 / TP-003/004/005 |
+| RA-3 | `vendor/…/examples/verify_extra.rs`（62 行） | 在盘 | **复制改造**：`:14-22` 向听 10 万次、`:38-47` 算番 10 万次、`:57-60` `for_seat` 冒烟全部保留；补投影与 I1~I6 单项耗时 | F-026 | §8.2 预算校核、TP-024 冒烟 |
+| RA-4 | `vendor/…/tests/{replay_import,replay_parsers,replay_tracking,mortal_integration}.rs` | 在盘（`Cargo.toml:63-77`） | **原样复用（零改动）**：`cargo test --all-features` 直接跑；`replay_tracking.rs:7-13` 的 `decode_jsonl + apply_mjai_event` 形态另被 F-019/F-020 借鉴 | F-140、F-141 | REQ-102 / TP-001（271 项） |
+| RA-5 | `verify/python/t2_fixed.py`（224 行） | 在盘 | **复制改造**：保 `../vendor` 定位（`:6-7`）、`ck()` 框架（`:15-19`）、136 索引约定（`:31-39`）、B01+役种覆盖（`:180-213`）；`:222` 硬编码输出 → 可配置，默认 `data/golden/`；加 `--json/--compare`；去 pyriichi 分支 | F-148 | REQ-801/802 / TP-054/055 |
+| RA-6 | `verify/python/introspect.py`、`introspect_pyriichi.py` | 在盘 | **复用为核对工具**：API 转储用于交叉核对 22 字段与引擎公开面漂移，作 `vendor-lock.md` 评审证据 | F-047 证据 | REQ-301 / TP-018 |
+| RA-7 | `verify/python/t3_probe.py` | 在盘 | **不复用**（仅作选型证据：pyriichi 牌山注入失败） | — | 无 |
+| RA-8 | `verify/python/t4_flow.py` | 在盘 | **不复用**（3.7s/局、牌山注入失败、与三档压测无关） | — | 无 |
+| RA-9 | `verify/python/t1_score.py`、`b01_test.py` | 在盘 | **不复用**（历史版，被 `t2_fixed.py` 取代），仅评审演进对照 | — | 无 |
+| RA-10 | `verify/vendor/mahjong` 2.3.0 | 在盘 | **直接复用**：B02~B14 golden 复算 + 抽样 ≥200 例双向比对（离线，无网络） | F-148、F-030、F-134 | REQ-801/802 / TP-054/055 |
+| RA-11 | `verify/vendor/pyriichi` 0.1.1 | 在盘 | **不复用**（命中判据不达标，仅历史证据） | — | 无 |
+| RA-12 | `vendor/riichi-mahjong/src/**` 公开 API | 在盘 | **直接复用**：桥接只调 `Engine/EventTracker/project_state/record::*/mjai::*/Wall` | F-003~F-011 | REQ-101/103/104/105/201~206/301~304 |
+| RA-13 | 引擎内联 `#[cfg(test)]` 模块（与 RA-4 合计 271 项） | 在盘 | **直接复用**：`cargo +… test --all-features` 作 REQ-102 基线 | F-140、F-141 | REQ-102 / TP-001 |
+| RA-14 | `benches/fixtures/{ron,sanma,kan-riichi-pon}.jsonl`（**v1 补充发现**） | 在盘 | **直接复用**：`record::decode_jsonl` 解析 → 一致性用例夹具、`recovering_tail` 回归、`replay_ref` 交叉验证 | F-137、F-028、F-020 | REQ-804/902/703 |
+| RA-15 | `benches/algorithm_perf.rs:40-68`（**v1 补充发现**） | 在盘 | **直接复用（算法复刻）**：`SplitMix64`+`below`+`shuffle` 常量逐字节复刻为 `wallgen` 的 PRNG | F-007 | REQ-201 / TP-007 |
+| RA-16 | `src/record/README.md` + `src/runner/README.md` | 在盘 | **仅作依据**：取 `decode_jsonl_recovering_tail` 的「未提交尾行」语义作 REQ-902 口径；runner 两阶段持久化**不复用**（P1 D-3，性能冲突） | F-009、F-020、F-056 | REQ-902 / TP-061 |
+| RA-17 | `verify/README.md` | 在盘 | **仅作依据**：验证结论与预期值留档；**1 处需改写**（§二 `TMP` 旧工作区段） | 文档 | 无 |
+| RA-18 | `verify/results/*.txt`（7 个历史输出，**v2 新识别**） | 在盘 | **复用为对照基线**：改造后重跑等价用例，与 `b01_result.txt`/`t2_out.txt`/`t1_out.txt` 对照，确认「原输出不变」；**设计上禁止覆盖** | 不产生新文件 | REQ-101/801（回归守门） |
+
+> **复用量化**：RA-1~RA-6、RA-10、RA-12~RA-15、RA-18 = **12 项直接复用/复制改造**；RA-16、RA-17 = **2 项仅作依据**；RA-7~RA-9、RA-11 = **4 项明确不复用**。合计 18 项。**盘上确实不在盘 1 项**（`verify/rustup-init.exe`，README 记载但未归档）+ **按计划清理 1 项**（`vendor/…/target/`）——二者均不计入复用清单。
 
 ### 5.3 数据/状态变化与兼容/回滚
 
 1. **无旧数据迁移**：全新项目，无历史数据格式（ANG-11）；只承诺 `PlayerViewV1` 与记录 `schema_version=1`。
-2. **新增落盘**：`data/records/<seed>/{meta.json,events.jsonl,settlement.json,snapshot.json,godmode.jsonl}`、`data/logs/*.jsonl`、`data/golden/*.json`、`data/cases/*.json`；golden/cases 可由脚本重建。
+2. **新增落盘**：`data/records/<seed>/{meta.json,events.jsonl,settlement.json,snapshot.json,godmode.jsonl}`、`data/logs/*.jsonl`、`data/golden/*.json`、`data/cases/*.json`、`tests/fixtures/mjai/*.jsonl`；golden/cases 可由脚本重建。
 3. **状态变化**：无既有状态被改写；四类有状态组件的实现承载为 F-052/F-059/F-072/F-068。
-4. **回滚**：代码回退 = git（分支 `req/REQ-20261214-001`）；数据回退 = 删 `data/`；vendor 无回退需求（零写入）；构建回退 = 删 `.build/`。
+4. **回滚**：代码回退 = git（分支 `req/REQ-20261214-001`）；数据回退 = 删 `data/`；**vendor 与 verify 无回退需求（零写入/只读复制）**；构建回退 = 删 `.build/`。
 5. **兼容风险**：`settlement.json` 的 `replay_chain` 为新增键，旧记录缺该键时 `records.replay` 走「无链校验」分支并记 `[replay] chain=absent`（不报错）。
 
 ---
@@ -608,7 +662,7 @@
 | `choice_index` 越界 | `ILLEGAL_ACTION`（不 panic） |
 | 同一 `(window,seat)` 重复提交 | 第 2 次直接 `STALE_WINDOW`，不触碰引擎（幂等键） |
 | `pending` 全 `false`（理论不可达） | 视为 `INTERNAL_ERROR` → `Failed`，留证 |
-| 单局步数 > 50000 | `Failed`（防死循环，沿用 P1 上限） |
+| 单局步数 > 50000 | `Failed`（防死循环，沿用 `engine_stress.rs:57` 上限） |
 | 牌山序列长度≠136 / 某牌 >4 副本 | `WALL_INVALID`，打印位置 |
 | `seed=0` / `seed=u64::MAX` | 合法，PRNG 正常（WB-043） |
 | `hint` 关闭后再开 | 不改 `legal_actions`（TP-025） |
@@ -659,7 +713,7 @@
 
 ## 7. 状态转移细化
 
-> 「处理」为实现级步骤（指明函数/IF）；「副作用/错误」含日志标记与错误码。**每个 `Committing*` 行守卫顺序固定 ①`status` → ②`invariant.failed` → ③`next.kind`**（F-052 `_gate`），②非 `null` 立即 `Failed`，**不进入③任何分支**、不重试、不降级、不写结算。状态与事件文字与 P1 §5.2.1 逐字一致。
+> 「处理」为实现级步骤（指明函数/IF）；「副作用/错误」含日志标记与错误码。**每个 `Committing*` 行守卫顺序固定 ①`status` → ②`invariant.failed` → ③`next.kind`**（F-052 `_gate`），②非 `null` 立即 `Failed`，**不进入③任何分支**、不重试、不降级、不写结算。状态与事件文字与 P1 §5.2.1 逐字一致。**`Locked` 行的守卫 ② 是否保留，随 D-P2-01 裁定（§1.3.1）；其余 51 行与裁定无关。**
 
 ### 7.1 会话生命周期（MOD-003）
 
@@ -691,8 +745,8 @@
 | `Committing{seat}` 提交在途 | `submit_result(Accepted)` | ①accepted ②`null` ③`choose` 且 `window_id` 变化 | `F-053` 用回执重算 pending；广播 `event`；下发 `view`/`options` | `Choose{pending'}` | `commit_seq++`；记录行追加 |
 | `Committing{seat}` | `submit_result(Accepted)` | ①②③`kind==await_wall` | 局末入口：`F-070 flush` → 结算 | `RoundEnd` | 清 pending |
 | `Committing{seat}` | `submit_result(Accepted)` | ①②③`kind==finished` | 写终局结算与顺位 | `Finished` 终局 | `[session] game_finished` |
-| `Committing{seat}` | `submit_result(Locked)` | ①`locked` ②`failed==null`（D-P2-01：仍校验） | **W3**：作废本轮座位循环、保留 `receipt.next`、`F-053` 把该座位移出待答集、**立刻回外层 `next()`** | `Locked` 窗口结算等待 | `event{mjai:{type:"none"},detail:"locked"}`；`[session] locked window=… seat=…` |
-| `Committing{seat}` | `submit_result(Locked)` | ②`failed!=null` | 保存 `Ix`+现场 | `Failed` | `INVARIANT_VIOLATED`（D-P2-01 口径） |
+| `Committing{seat}` | `submit_result(Locked)` | ①`locked` ②`failed==null`（D-P2-01：方案 A 保留②；方案 B 跳过②） | **W3**：作废本轮座位循环、保留 `receipt.next`、`F-053` 把该座位移出待答集、**立刻回外层 `next()`** | `Locked` 窗口结算等待 | `event{mjai:{type:"none"},detail:"locked"}`；`[session] locked window=… seat=…` |
+| `Committing{seat}` | `submit_result(Locked)` | ②`failed!=null`（仅方案 A 可达） | 保存 `Ix`+现场 | `Failed` | `INVARIANT_VIOLATED`（D-P2-01 口径） |
 | `Locked` 窗口结算等待 | `next_recheck` | `kind==choose` ∧ `window_id` 不变 | `F-053` 用同一 `pending` 继续征求**未锁定**座位（已锁定座位不再问） | `Choose{pending''}` | 无事件（窗口未结算） |
 | `Locked` | `next_recheck` | `kind==choose` ∧ `window_id` 变化 | 窗口已结算：清空 `asked`，按新回执重建 | `Choose{pending'}` | `commit_seq++`；广播结算事件 |
 | `Locked` | `next_recheck` | `kind==await_wall` | 结算完成 → 局末 | `RoundEnd` | 清 pending |
@@ -729,7 +783,7 @@
 6. **同窗口继续**：`next.kind=="choose"` 且 `window_id` 不变 → 对 `pending` 中仍为 `true` 且不在 `locked_seats` 的座位继续征求。
 7. **禁止重复提交**：已锁定座位再提交 → `RejectReason::AlreadyLocked` → 对外 `STALE_WINDOW`；同一 `window_id` 再提交 → `WrongWindow` → `STALE_WINDOW`。
 8. **可观测**：每次 `Locked` 写 `[session] locked window=… seat=…`；`commit_seq` 不变，界面显示「等待其他玩家」。
-9. **回归守门**：TP-010/TP-011 + WB-023~WB-027；未处理 `Locked` 的历史后果是 500 局失败 246 局（澄清件 §1 痛点 1）。
+9. **回归守门**：TP-010/TP-011 + WB-023~WB-027；未处理 `Locked` 的历史后果是 500 局失败 246 局（澄清件 §1 痛点 1）；该骨架现在**直接沿用 `examples/engine_stress.rs:94-103` 的 `Locked => break` 实践**（RA-2）。
 
 ### 7.3 观战模式（MOD-004 / MOD-005）
 
@@ -793,7 +847,7 @@
 
 | 指标 | 实现措施 | 验证方式 |
 |---|---|---|
-| 性能/容量：三档压测门槛 | 引擎层 F-025（`--release` 进程内直连，**含每步 I1~I6**，输出逐项 µs）；会话层常驻子进程（F-050）、单行 JSONL、视图按需（只真人+观战者）、一次往返办完（`IF-B05` 带 `views`+`options`）、增量投影（F-008 常驻 `EventTracker`）、异步落盘（F-070 入队 + 提交边界 flush）；链路层单连接广播（IF-P36） | TP-004/TP-058/TP-059；TP-005 计数断言；超 2ms 按 §1.5 提请重裁 |
+| 性能/容量：三档压测门槛 | 引擎层 F-025（`--release` 进程内直连，**含每步 I1~I6**，输出逐项 µs；骨架来自 `engine_stress.rs`）；会话层常驻子进程（F-050）、单行 JSONL、视图按需（只真人+观战者）、一次往返办完（`IF-B05` 带 `views`+`options`）、增量投影（F-008 常驻 `EventTracker`）、异步落盘（F-070 入队 + 提交边界 flush）；链路层单连接广播（IF-P36） | TP-004/TP-058/TP-059；TP-005 计数断言；超 2ms 按 §1.5 提请重裁 |
 | 可用性/可靠性：失败回滚与超时降级 | 单步提交是唯一一致性边界（F-052 只在 `PROCEED` 后 `commit_seq++`）；每步 `failed==null` 才落地；W1~W5 降级；人工重启 + F-024 restore | TP-014/015/016/017/061/068；TP-006 |
 | 可扩展性：后续扩展点 | **不适用（P3）**：不建抽象层、不预留三麻/多真人扩展点 | 仅登记 |
 | 安全：观测泄漏与会话校验 | 投影只在 Rust（F-008 只调公开 API）；22 字段白名单（F-047）；三把锁（令牌 F-065、窗口 F-053、godmode F-057）；分层 import（F-106）；`invariant{}` 不下发 | V1~V5 + U1~U6（F-110~F-120）、TP-033/034/043/049/050 |
@@ -801,12 +855,12 @@
 | 合规：许可证合规 | 仅 vendor 引擎（MIT OR Apache-2.0）+ 缓存内 serde 系（MIT/Apache）；不接 AGPL；`docs/…/deps.md` 清单 | 依赖清单审查（Cargo.lock diff + 许可证文件核对） |
 | 兼容性：对外 Schema | `schema_version=1` 必填（F-047）；客户端 `parseView` 拒绝非 1（F-081）；未知 `type` 忽略（F-045 → `Unknown`） | TP-018、TP-023、TP-036 |
 | 可维护性：契约版本化与依赖方向 | F-047 为 22 名唯一真相；F-046 错误码单表；F-006 校验唯一实现；F-109 职责级门禁 R1~R7；口径变更走评审/变更流程 | TP-005④、TP-024、TP-043、TP-056③ |
-| 可测试性：确定性与用例独立性 | F-007 seed 决定牌山；F-135 假桥接使上层测试不依赖 Rust 构建；F-133 独立运行；F-006 计数可观察；预设联动（F-122 读预设不硬编码） | TP-003/012/057/005 |
+| 可测试性：确定性与用例独立性 | F-007 seed 决定牌山；F-135 假桥接使上层测试不依赖 Rust 构建；F-133 独立运行；F-006 计数可观察；预设联动（F-122 读预设不硬编码）；RA-4 的 4 个 `[[test]]` + RA-13 内联测试作基线 | TP-003/012/057/005 |
 | 可观测性：每局可复盘 | 五文件 + `replay_chain`；`/replay/list` 可枚举；阶段日志；`/healthz` 带 `invariant_seq` | TP-060/065/066 |
 | 易用性/可访问性：界面可用性 | 9 分区固定栅格（F-084）；快捷键 `1~9/r/Enter/Space`（F-081）；破坏性动作二次确认（F-081） | F-085 自检页 + TP-042/044/046 |
-| 可移植性/部署：运行环境收敛 | F-140 固化三元组/目录；零三方 Python 依赖（F-106 断言）；离线可构建 | TP-001 附带断言 + 断网构建 |
+| 可移植性/部署：运行环境收敛 | F-140 固化三元组/目录；零三方 Python 依赖（F-106 断言）；离线可构建（golden 用 `verify/vendor` 离线包） | TP-001 附带断言 + 断网构建 |
 | 本地化/国际化：多语言 | **不适用（P3）**：文案集中 F-046 与前端常量 | 仅登记 |
-| 数据保留/备份：记录保留策略 | 全保留不清理；单局自包含；`RECORD_WRITE_FAILED` 即中止（不产生不可复盘局） | TP-060/068；F-132 体积 |
+| 数据保留/备份：记录保留策略 | 全保留不清理；单局自包含；`RECORD_WRITE_FAILED` 即中止（不产生不可复盘局）；`verify/results/*` 历史留档不改写 | TP-060/068；F-132 体积 |
 | 成本/资源：记录体积与构建资源 | `.build/target` 外置；单局 <1MB（F-132）；首次构建计时入 `docs/…/build-log.md` | F-132 + 手工计时 |
 | 运维/可操作性：启动与排障 | 端口占用非 0 退出（F-061）；十一条阶段标记；`/healthz` 含 `invariant_seq`；`recovering` 标记 | TP-027/061 |
 
@@ -822,7 +876,7 @@
 | `recheck` I1~I5（可见量） | ≤20µs | 100~150 | ≤3ms |
 | 定时器/锁/调度 | ≤10µs | 100~150 | ≤1.5ms |
 
-> **注**：§8.1 的引擎层判据是**单局均值 <2ms**（不是每次提交）；P1 §7.2 已给出预算推导。**每步 I1~I6 使单次 submit 变慢**，故 M0/M5 必须先测 `wanju_stress` 的均值与逐项 µs；若引擎层超 2ms 按 §1.5 提请重裁（**不得**为保 P95 减少校验频度，也**不得**把校验移出计时口径）。会话层若超 50ms，按 P1 §7.2 的四级降级（视图按需→changes 合并→快照间隔→批 flush）；最后手段 **D-7 需评审**。
+> **注**：§8.1 的引擎层判据是**单局均值 <2ms**（不是每次提交）；P1 §7.2 已给出预算推导。**每步 I1~I6 使单次 submit 变慢**（`engine_stress.rs` 原基线 896µs/局**不含**校验），故 M0/M5 必须先测 `wanju_stress` 的均值与逐项 µs；若引擎层超 2ms 按 §1.5 提请重裁（**不得**为保 P95 减少校验频度，也**不得**把校验移出计时口径）。会话层若超 50ms，按 P1 §7.2 的四级降级（视图按需→changes 合并→快照间隔→批 flush）；最后手段 **D-7 需评审**。
 
 ### 8.3 可靠性 / 失败恢复矩阵
 
@@ -897,7 +951,7 @@
 | WB-034 | MOD-001 | I4 手牌张数与阶段不符 | 14 张阶段删 1 张 | `failed="I4"` |
 | WB-035 | MOD-001 | I5 副露结构非法（2 张吃/3 张杠/非同组） | 三种注入 | `failed="I5"` |
 | WB-036 | MOD-001 | I6 非法组合（立直+副露 / End 仍有 pending / 双角色） | 三种注入 | `failed="I6"` |
-| WB-037 | MOD-001 | `seq` 单调 +1 且 == submit 次数；`checked` 恒 6 项 | 计数断言 | 完全相等；无早退 |
+| WB-037 | MOD-001 | `seq` 单调 +1 且 == 迁移次数；`checked` 恒 6 项 | 计数断言 | 按 §1.3.1：方案 A 则 `seq == submit 次数`；方案 B 则 `seq == submit − Locked` |
 | WB-038 | MOD-001 | 逐项耗时累加与总耗时一致 | 计时断言 | `Σus ≤ 总us`；各项 >0 |
 | WB-039 | MOD-001 | 六项全跑（无短路/早退） | 同时制造 I1 与 I3 非法 | 报告含两项证据 |
 | WB-040 | MOD-001 | 失败即当步返回且不推进 | 注入 + 观察 `commit_seq` | `commit_seq` 不变；会话 `Failed` |
@@ -918,7 +972,7 @@
 | WB-055 | MOD-001 | 快照往返：`capture→restore` 后 `next()` 一致 | 单测 | `next` 与指纹一致 |
 | WB-056 | MOD-001 | `validate_snapshot_fields` 失败分支 | 篡改快照 | `INTERNAL_ERROR`，不恢复 |
 | WB-057 | MOD-001 | `replay_chain` 逐步摘要与整体复算一致 | 重算比对 | 逐步相等；`tip` 相等 |
-| WB-058 | MOD-001 | `decode_jsonl_recovering_tail` 对「尾行只有 received」可恢复 | 截断夹具 | 返回 `RecoveredJsonl`，尾行被丢弃 |
+| WB-058 | MOD-001 | `decode_jsonl_recovering_tail` 对「尾行只有 received」可恢复 | 截断夹具（RA-14） | 返回 `RecoveredJsonl`，尾行被丢弃 |
 | WB-059 | MOD-007 | 原子替换：写 tmp 后 `os.replace` | 模拟中途崩 | 目标文件要么旧要么新，无半文件 |
 | WB-060 | MOD-007 | `flush` 失败注入（目录只读/写满） | 假 fs | `RECORD_WRITE_FAILED`；会话 `Failed` |
 | WB-061 | MOD-003 | 守卫顺序：`accepted` 但 `failed="I3"` | 假桥接注入 | 直接 `Failed`；**不进入 `next.kind` 分支** |
@@ -948,13 +1002,13 @@
 | WB-085 | MOD-005 | 静态 MIME 与读取范围 | 4 类扩展名 + 越界读 | MIME 正确；`web/**` 外不可读 |
 | WB-086 | MOD-011 | 分层 import 图：`server` 不 import `bridge`；`view` 不 import `bridge/session` | AST 扫描（F-106） | 无违规边 |
 | WB-087 | MOD-011 | `web/**` 标识符黑名单（`engine/GameState/SeatMap/riichi_mahjong`） | 正则扫描（F-107） | 0 命中（U6） |
-| WB-088 | MOD-011 | `project.rs` 不含 `GameState` 字段访问 | 文本+AST 扫描（F-108） | 0 命中 |
+| WB-088 | MOD-011 | `project.rs` 不含 `GameState` 字段访问；`vendor/**` 与 `verify/**` 零写入 diff | 文本+AST 扫描 + git diff（F-108） | 0 命中；diff 为空 |
 | WB-089 | MOD-011 | 单源门禁 R1~R7（§12.5） | 7 条断言（F-109） | 全绿；反向注入任一违规即红 |
 | WB-090 | MOD-011 | 标准库白名单：禁 fastapi/uvicorn/websockets/pydantic/anyio | AST import 扫描 | 0 命中 |
 | WB-091 | MOD-011 | TMP 三级探测：`.tmp` 不可写 → `data/tmp` → 平台临时目录；三级全失败 | 逐级 `chmod`（F-140） | 依次回退；全失败非 0 退出并提示 |
-| WB-092 | MOD-011 | 构建脚本目标三元组与 `CARGO_TARGET_DIR` 拼装、退出码透传 | 假 cargo（F-141） | 命令行含 `+stable-x86_64-pc-windows-gnu`；退出码一致 |
-| WB-093 | MOD-011 | `hash_vendor.py`：tar.gz 缺失分支 / 清单排序稳定 | 两种输入（F-144） | 缺失给明确错误；两次运行逐字节相同 |
-| WB-094 | MOD-011 | golden 生成：`mahjong` 抛错分支 → 该例标 `error` 而非伪造数值 | 注入坏局（F-148） | 输出 `null` + 原因；不写假 golden |
+| WB-092 | MOD-011 | 构建脚本目标三元组与 `CARGO_TARGET_DIR` 拼装、退出码透传；**含 vendor 4 个 `[[test]]`** | 假 cargo（F-141） | 命令行含 `+stable-x86_64-pc-windows-gnu`；退出码一致；4 个 test 名出现 |
+| WB-093 | MOD-011 | `hash_vendor.py`：tar.gz 缺失分支 / 清单排序稳定（含 `examples/**`+`tests/**`） | 两种输入（F-144） | 缺失给明确错误；两次运行逐字节相同 |
+| WB-094 | MOD-011 | golden 生成：`mahjong` 抛错分支 → 该例标 `error` 而非伪造数值；且**不覆盖** `verify/results/*` | 注入坏局（F-148） | 输出 `null` + 原因；`verify/results/` mtime 不变 |
 | WB-095 | MOD-011 | 隐私扫描命中/未命中与退出码 | 干净/脏目录（F-149） | 命中非 0；干净 0 |
 | WB-096 | MOD-006 | 随机座位只在 `choices` 内取（1000 次采样） | 固定 choices 集（F-066） | 100% ∈ choices；0 越界 |
 | WB-097 | MOD-006 | 启发式座位只用 `legal`/`hint`，`hint` 关闭时仍能决定 | 两组 choices（F-067） | 输出 ∈ legal；无 hint 也可决定 |
@@ -976,11 +1030,11 @@
 
 | ID | 对应TP | 前置 | 步骤 | 预期 |
 |---|---|---|---|---|
-| DTC-001 | TP-001 | `env.ps1` 已设三元组与 target-dir | 跑 `scripts\build.ps1 -Task test`（内部 `cargo +stable-x86_64-pc-windows-gnu test --all-features`） | 271 passed / 0 failed；退出码 0；import 白名单断言通过 |
-| DTC-002 | TP-002 | 固定牌山 + `majsoul` | 跑 `cargo run --release --example b01_majsoul` | 荣和發 5 番 40 符 子 8000/亲 12000；荣和 2p 4 番 40 符 8000/12000；自摸發 6 番 30 符 3000/6000；自摸 2p 5 番 30 符 2000/4000，四例全等 |
+| DTC-001 | TP-001 | `env.ps1` 已设三元组与 target-dir | 跑 `scripts\build.ps1 -Task test`（内部 `cargo +stable-x86_64-pc-windows-gnu test --all-features`） | 271 passed / 0 failed；退出码 0；含 vendor 4 个 `[[test]]`；import 白名单断言通过 |
+| DTC-002 | TP-002 | 固定牌山 + `majsoul` | 跑 `cargo run --release --example b01_majsoul` | 荣和發 5 番 40 符 子 8000/亲 12000；荣和 2p 4 番 40 符 8000/12000；自摸發 6 番 30 符 3000/6000；自摸 2p 5 番 30 符 2000/4000，四例全等（与 `verify/results/b01_result.txt` 对照一致） |
 | DTC-003 | TP-003 | release 构建 | 跑 `--example determinism_check -- --seed 20261214 --repeat 100` | 100 个指纹完全相同；退出码 0 |
 | DTC-004 | TP-004 | release + 每步全量校验开启 | 跑 `--example wanju_stress -- --games 10000` | 0 失败；均值 <2ms；输出 P50/P95 与 I1~I6 逐项 µs；超支时打印重裁提示（不失败退出） |
-| DTC-005 | TP-005 | 与 DTC-004 同一次运行 | 读 stdout：`invariant.seq` 最大值、`[invariant]` 行数、submit 计数 | 三者相等（逐局连续）；`checked` 恒 6 项；0 次断言失败 |
+| DTC-005 | TP-005 | 与 DTC-004 同一次运行 | 读 stdout：`invariant.seq` 最大值、`[invariant]` 行数、submit 计数 | 三者一致（方案 A：`seq == submit`；方案 B：`seq == submit − Locked`，见 §1.3.1）；`checked` 恒 6 项；0 次断言失败 |
 | DTC-006 | TP-006 | 六类注入源（`tests/invariants_inject.rs` 的 `#[ignore]` 入口） | 逐项 `cargo test --all-features invariants_inject -- --include-ignored` | 六项各自当步 `failed=Ix`；会话 `Failed`；不 panic；六项全命中 |
 | DTC-007 | TP-007 | — | `cargo test --test wallgen_seed` | 同 seed 两牌山 136 元素逐一相同 |
 | DTC-008 | TP-008 | 一段 136 元素序列 | `--example case_runner -- --wall-explicit data/cases/fixed_wall.txt --full-game` | 走向与指定局一致；`meta.json.seed` 存在；非法序列 → `WALL_INVALID` |
@@ -999,7 +1053,7 @@
 | DTC-021 | TP-021 | 他家听牌+振听局面 | 检查观察者视图 | 无他家 `shanten/waits/furiten`（V3） |
 | DTC-022 | TP-022 | 跟随视角 | 看机器座位手牌 | 遮蔽占位（V4） |
 | DTC-023 | TP-023 | 服务端探针下发 `schema_version=2` | `web/selftest.html?case=V5` | `parseView` 拒绝并告警（V5） |
-| DTC-024 | TP-024 | 代码终态 | ①人工评审 `project.rs`；②`pytest tests/isolation/test_project_boundary.py` | 无手工遍历内部状态；断言通过 |
+| DTC-024 | TP-024 | 代码终态 | ①人工评审 `project.rs`；②`pytest tests/isolation/test_project_boundary.py`；③`--example speed_probe` 的 `for_seat` 冒烟 | 无手工遍历内部状态；断言通过；`for_seat` 可用 |
 | DTC-025 | TP-025 | 任一会话 | 取 `options` 帧 | 含 `view/legal_actions/action_labels/can_undo/hint`；`can_undo=false`；关 `hint` 后 `legal_actions` 不变 |
 | DTC-026 | TP-026 | 端口空闲 | `scripts\serve.ps1 -Port 8765`；开 `http://127.0.0.1:8765` | 页面加载并建 WS；打印 listening 与 seed |
 | DTC-027 | TP-027 | 先占 8765 | 同端口启动 | 打印「端口 8765 被占用，请用 -Port 指定其他端口」；退出码非 0 |
@@ -1029,7 +1083,7 @@
 | DTC-051 | TP-051 | 有历史对局 | 跳首步/中段/末步 | 与 `replay_ref` 输出逐字段一致（手牌/牌河/副露/点数/宝牌）；`chain_ok=true` |
 | DTC-052 | TP-052 | 人为污染某步 `message` | 跳到该步 | 界面显式告警「第 n 步与确定性重放不一致」并停住；▶/▶▶ 禁用 |
 | DTC-053 | TP-053 | 已载入复盘（N 步） | 点 ◀◀ ◀ ▶ ▶▶ | 步进/首末正确；`n=0` 禁左侧、`n=N` 禁右侧 |
-| DTC-054 | TP-054 | `verify/vendor/mahjong` 2.3.0 | `python -X utf8 scripts/golden_gen.py` → 回归 | golden 生成成功；引擎输出与 golden 逐例相等（0 偏差） |
+| DTC-054 | TP-054 | `verify/vendor/mahjong` 2.3.0 | `python -X utf8 scripts/golden_gen.py --json data/golden` → 回归 | golden 生成成功；引擎输出与 golden 逐例相等（0 偏差）；`verify/results/*` 未被改写 |
 | DTC-055 | TP-055 | golden + 用例集 | `--example sample_compare` + `scripts/golden_gen.py --compare` | ≥200 例（立直/副露/七对/国士/流局罚符）番/符/点一致率 100% |
 | DTC-056 | TP-056 | 会话层再校验开启 | 跑 1000 局 + `pytest tests/isolation/test_invariant_single_source.py` | ①`[recheck] mode=visible` 逐局齐全且 0 失败；②再校验次数==迁移次数；③R1~R7 全绿；④`recheck_i1..i5` 存在不被判违规 |
 | DTC-057 | TP-057 | 用例集在盘 | `python -m tests.consistency --cases data/cases` | 退出码 0；含两类用例（固定牌山+期望合法集 / 非法动作+期望错误码） |
@@ -1087,10 +1141,10 @@
 | FP-032 | MOD-003 | F-057, F-117, F-123 | WB-082 |
 | FP-033 | MOD-001, MOD-007 | F-027, F-071, F-072, F-128, F-118 | WB-077~WB-079 |
 | FP-034 | MOD-007, MOD-010 | F-101, F-081 | WB-076, WB-105 |
-| FP-035 | MOD-011 | F-137, F-148 | —（DTC-054） |
-| FP-036 | MOD-011, MOD-001 | F-030, F-134 | —（DTC-055） |
+| FP-035 | MOD-011 | F-137, F-148 | —（DTC-054）；RA-5/RA-10/RA-18 为复用链 |
+| FP-036 | MOD-011, MOD-001 | F-030, F-134 | —（DTC-055）；RA-10 为复用链 |
 | FP-037 | MOD-009, MOD-011 | F-074, F-109, F-131 | WB-089, WB-101, WB-102 |
-| FP-038 | MOD-011, MOD-001 | F-028, F-133, F-134 | —（DTC-057） |
+| FP-038 | MOD-011, MOD-001 | F-028, F-133, F-134 | —（DTC-057）；RA-14 为夹具来源 |
 | FP-039 | MOD-003, MOD-011 | F-131, F-129, F-146, F-147 | WB-038 |
 | FP-040 | MOD-007, MOD-001 | F-070, F-102, F-126 | WB-057~WB-060 |
 | FP-041 | MOD-001, MOD-003 | F-009, F-020, F-056, F-125 | WB-055, WB-056 |
@@ -1111,7 +1165,7 @@ REQ-101→FP-002→TP-002→DTC-002；REQ-102→FP-001→TP-001→DTC-001；REQ-
 
 ### 11.4 NFR → 实现措施 → 验证方式
 
-见 §8.1（16 类逐条，与 P1 §7.8 同构）；本阶段增补验证落点：TP-005 计数口径（D-P2-02）、TP-056 R1~R7（§12.5）、`/healthz.invariant_seq`（§12.3）、`replay_chain`（§12.4）。
+见 §8.1（16 类逐条，与 P1 §7.8 同构）；本阶段增补验证落点：TP-005 计数口径（D-P2-02 / §1.3.1）、TP-056 R1~R7（§12.5）、`/healthz.invariant_seq`（§12.3）、`replay_chain`（§12.4）、`verify/results/*` 对照基线（RA-18）。
 
 ---
 
@@ -1135,9 +1189,10 @@ REQ-101→FP-002→TP-002→DTC-002；REQ-102→FP-001→TP-001→DTC-001；REQ-
 | `snapshot_restore_timeout_ms` | `5000` | — | 恢复上限 |
 | `replay_seek_timeout_ms` | `1000` | — | 复盘跳转 |
 | `ws_max_frame_bytes` | `1048576` | — | >1MB → `1009` |
-| `max_steps_per_round` | `50000` | — | 防死循环 |
+| `max_steps_per_round` | `50000` | — | 防死循环（沿用 `engine_stress.rs:57`） |
 | `records_dir` | `data/records` | 相对项目根 | 五文件落此 |
 | `logs_dir` | `data/logs` | 相对项目根 | JSONL 日志 |
+| `golden_dir` | `data/golden` | 相对项目根 | golden 输出（**默认不写 `verify/results/`**） |
 | `log_level` | `INFO` | DEBUG/INFO/WARN/ERROR | 阶段标记始终输出 |
 | `hint_enabled` | `True` | bool | REQ-605 可一键关闭 |
 
@@ -1169,6 +1224,8 @@ REQ-101→FP-002→TP-002→DTC-002；REQ-102→FP-001→TP-001→DTC-001；REQ-
 | `snapshot.json` | 快照 + `commit_seq` + `digest` | 摘要不符即拒绝恢复（`INTERNAL_ERROR`） |
 | `godmode.jsonl` | 留痕（时间 + `session_id` + seat + `commit_seq`） | 只追加 |
 | `data/logs/*.jsonl` | 阶段日志 | 可与记录分开清理 |
+| `data/golden/*.json` | golden 复算结果 | 脚本可重建 |
+| `verify/results/*.txt` | 既有验证留档（**不改写**） | RA-18 对照基线，只读 |
 
 **体积**：单局 <1MB（≈100~300 行 × ~200B + 快照数十 KB + `replay_chain` ≈150×~80B ≈12KB）；全量保留不清理。
 
@@ -1225,7 +1282,7 @@ assert ast_subscripts("src/rimj/invariants/recheck.py") == ALLOWED_VIEW_FIELDS
 | 记录格式 | 引擎 `RecordLine` 格式**不改**；`settlement.json` 只增键 | 删 `data/` 重建 |
 | mjai 字段名 | **不改**（澄清件 §4 禁止） | — |
 | Rust 依赖 | 只用缓存内既有 crate | `git revert` |
-| 引擎快照 | 只读、零写入 | 无需回滚 |
+| 引擎快照与示例/测试 | 只读；**零写入 + 只复制** | 无需回滚；`git status vendor/ verify/` 必须为空（WB-088） |
 | 部署 | 单机单进程 + 子进程；无容器/安装器 | 手工重启 |
 
 ## 12.7 范围外继承声明（不做项逐条与「本期纳入」）
@@ -1281,16 +1338,20 @@ assert ast_subscripts("src/rimj/invariants/recheck.py") == ALLOWED_VIEW_FIELDS
 
 | 编号 | 处置 | 决策人/依据 | 状态 |
 |---|---|---|---|
-| D-P2-01 | `Locked` 也执行 I1~I6（按 ESC-001），会话层仍只读 `failed` | ESC-001 真人裁决；冲突点见 §1.3 | ★待评审确认（有明确替代方案） |
-| D-P2-02 | 「状态迁移次数」= `submit` 次数（与 `invariant.seq` 1:1） | TP-005 可判定性需求 | ★待评审确认 |
+| D-P2-01 | `Locked` 是否也执行 I1~I6：**两方案的下游影响已在 §1.3.1 列全**（计数口径、守卫、断言文字、风险），由评审一次裁定 | ESC-001 真人裁决 + P1 §5.2.1 括注；冲突点见 §1.3 / §1.3.1 | ★待评审确认（不自行拍定） |
+| D-P2-02 | 「迁移次数」定义随 D-P2-01 联动：方案 A = `submit` 次数；方案 B = `submit − Locked` | TP-005 可判定性需求 | ★待评审确认（与 D-P2-01 同批裁定） |
 | D-P2-03~D-P2-08 | 记录行格式/双通道选择/PRNG 复刻/复盘视图来源/单线程定时器/O(1) 链摘要 | 引擎既有 API 证据（§4.1）+ 性能预算（§8.2） | 已定（细化，不改 REQ/TP） |
-| A-7/A-8/A-9 | 缺失资产等价重建、夹具可用性、PRNG 可复刻 | §4.2 实测 + M0 首件核对 | 已定（假设 + 验证点 + 回退） |
-| RA-7/RA-8 | pyriichi 不复用、README 过期段落改写 | P1 §4.1 结论不变 | 已定 |
+| A-7 | **v2 已推翻 v1 的「缺失」结论**：examples/tests/verify-python/verify-results 全部在盘，按 P1 原意真实复用（§4.2 / §5.2） | `glob(path=D:\majiang, …)` 复核 + `Cargo.toml:63-77` + feasibility E11 | 已定（复用方式见 §5.2 18 项） |
+| A-8/A-9 | 夹具可用性、PRNG 可复刻（v1 补充发现，保留） | §4.1 证据 + M0 首件核对 | 已定（含验证点与回退） |
+| A-10 | golden 生成器不得覆盖 `verify/results/*`（RA-18 对照基线） | `t2_fixed.py:222` 实测路径 + `verify/results/` 7 个历史输出 | 已定（`golden_dir` 配置 + `--also-write-legacy` 显式开关） |
+| RA-7~RA-9、RA-11 | pyriichi / t3 / t4 / 历史脚本不复用 | §5.2 逐项理由 | 已定 |
 
-**未实测项**（不构成本设计的开放问题，按 §1.4 在 M0 用 `req_verify` 落实测证据）：A-1~A-9。
+**未实测项**（不构成本设计的开放问题，按 §1.4 在 M0 用 `req_verify` 落实测证据）：A-1~A-10。
 
 ---
 
-**版本与自检**：design-p2 **v1**。
-- 自检：43 FP 全部落模块与文件（0 孤儿）；68 TP 全部落 DTC（1:1，0 遗漏）；12 MOD 全部有 WB 覆盖（无遗漏 MOD）；四条状态机逐状态逐事件细化（52 行，状态/事件文字与 P1 §5.2.1 逐字一致）+ `Locked` 实现级专节；ESC-001/002/003 三条真人裁决逐条落进接口与断言（§1.5/§8.4/§12.5）；P1 三条评审遗留观察已在 §1.5（措辞收口：「不参与放行裁决、只按桥接结论执行中止」）、§12.5 R3/R4（REQ-105 六项符号清单 + `recheck_*` 独立命名空间）、§12.5 R5（TP-056 ③/④ 的字段集与 import 清单静态断言形式）三处正式处置；技术栈与澄清件 §8 逐项一致（无偏离）；§5 如实写「无既有业务流程改造 + 复用验证资产 10 项」并逐项给复用方式；§12.7 逐条继承 21 项范围外 + 14 角度不做项 + 「本期纳入（附理由）」；§13 为「无」。
-- 与 P1 的差异仅 8 项 `D-P2-xx` 细化（2 项标「待评审确认」）+ 1 项事实更正（A-7，§4.2 已举证）。
+**版本与自检**：design-p2 **v2**。
+- v1：首版（校验通过）；**v1 的 A-7 事实更正为误判，已在 v2 推翻**。
+- v2（本轮）：①**推翻 A-7**——`vendor/…/examples/*.rs`（3）、`vendor/…/tests/*.rs`（4）、`verify/python/*.py`（7）、`verify/results/*.txt`（7）全部在盘，§5 复用清单改为**真实复用 18 项**（RA-1~RA-18，逐项到文件/符号/行号），并保留 v1 的两个补充发现（RA-14 `benches/fixtures`、RA-15 `algorithm_perf.rs` 的 `SplitMix64`）；②新增 **§1.3.1 D-P2-01 两方案下游影响对照表**（供评审一次性裁定，不自行拍定）；③新增 A-10（golden 不得覆盖 `verify/results/*`）；④新增 RA-18（历史输出作「原输出不变」对照基线）；⑤§4.2 记录 glob 用法教训；⑥同步更新 §2 文件描述（F-022/024/025/026/029/148 及 F-005/F-019/F-144）、§8.1/§8.2、§9（WB-037/058/088/092/094）、§10（DTC-002/005/024/054）、§12.1（`golden_dir`）、§12.4、§12.6、§13。
+- **未改动**：REQ 43、FP 43、TP 68、DTC 68、WB 108、IF 89、MOD 12、文件 131，全部数量与判据文字不变；MOD 划分/状态机骨架/DFX 七维/Q-006 三档口径/ESC-001~003 不变。
+- 自检：43 FP 全部落模块与文件（0 孤儿）；68 TP 全部落 DTC（1:1）；12 MOD 全部有 WB 覆盖；四条状态机 52 行逐状态逐事件（状态/事件文字与 P1 逐字一致）；`Locked` 实现级专节；两处「待评审确认」的下游影响列全且互相引用；P1 三条评审遗留观察处置不变（§1.5 + §12.5 R1~R7）；技术栈与 §8 一致（无偏离）；§12.7 逐条继承 21 项 + 14 角度 + 本期纳入（附理由）；§13 为「无」。
