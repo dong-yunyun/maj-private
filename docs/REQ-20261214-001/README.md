@@ -14,6 +14,7 @@
 | `requirement.md` | 原始需求与提出人信息 |
 | `qa.md` | 澄清问答记录 |
 | `clarification.md` | 澄清件（范围/验收/约束） |
+| `feasibility.md` | 可行性评估 |
 
 ## 版本说明
 
