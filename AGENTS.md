@@ -159,11 +159,12 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
 
 ## 12. 已知问题（后续接手先看这里）
 
-* **代码未提交**：仓库对门禁 shell 只读（ESC-006 已确认是受限 token 而非 ACL）。提交用
-  `scripts/git_commit.ps1`（**受维护脚本**：可写性探针 → `git add -A` → `git commit -F <UTF-8 消息文件>`
-  → 打印 `git log -1 --oneline`；只在「需要把工作区变更落库」时由有权限侧执行）。
-* `scripts/diag.ps1` 是 ESC-004 期间的调试探针，**待删除**：由提出人在提交时 `git rm scripts/diag.ps1`。
-  `build.ps1` 已移除「每次尝试删除 diag.ps1」的逻辑（F-049），构建不再触碰仓库文件。
+* **已提交**：源码 HEAD = `f1bdd10`（提交标题 `feat: code review F-036..F-052 (real WS link, snapshot/replay, 13 isolation tests)`，
+  45 files changed、+2570/−347，`git status --porcelain` 为空）。后续改动仍需在可写环境用
+  `scripts/git_commit.ps1` 提交（**受维护脚本**：可写性探针 → `git add -A` → `git commit -F <UTF-8 消息文件>`
+  → 打印 `git log -1 --oneline`；末尾会跑一次 10000 局压测留证）。
+* `scripts/diag.ps1` 是 ESC-004 期间的调试探针，**已随 f1bdd10 入库**，需在下次可写环境提交时
+  `git rm scripts/diag.ps1`（`build.ps1` 已不再尝试删除它，见 F-049）。
 * `Cargo.lock` 未入库（仓库只读）；构建依赖 TMP 镜像每次重解析（约 40s/次）。
 * `data/records` 落 TMP + 预建目录（环境绕行）；`snapshot.json` 同目录原子替换（每 50 步一个恢复点）。
 * `heuristic_bot` 是可见信息启发式，不是真向听计算。
