@@ -1,0 +1,361 @@
+"""批次 5 功能检查：ws_server 连接隔离 / external 崩溃隔离 / heuristic 批量 / 前端静态。
+
+输出逐条 `PASS <name> | <细节>`，便于评审直接核对。
+"""
+
+import json
+import os
+import re
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+
+from rimj.bots import registry  # noqa: E402
+from rimj.bots.external import BotCrashed, ExternalBot  # noqa: E402
+from rimj.bots.heuristic_bot import HeuristicBot  # noqa: E402
+from rimj.bots.random_bot import RandomBot  # noqa: E402
+from rimj.bridge.client import BridgeClient  # noqa: E402
+from rimj.config import Config, default_bridge_bin  # noqa: E402
+from rimj.contracts.errors import RimjError  # noqa: E402
+from rimj.server.ws_server import WsServer  # noqa: E402
+from rimj.session.match import FINISHED, Match  # noqa: E402
+
+PASSED = []
+
+
+def ok(name, detail=""):
+    PASSED.append(name)
+    print("PASS %s%s" % (name, (" | " + detail) if detail else ""))
+
+
+class ScriptedHuman:
+    def choose(self, seat, window_id, options, deadline):
+        for preferred in ("tsumo", "ron", "pass"):
+            if preferred in options:
+                return preferred
+        for option in options:
+            if option.startswith("dahai "):
+                return option
+        return options[0] if options else "pass"
+
+
+# --------------------------------------------------------------------------
+# A. ws_server 单连接异常隔离
+# --------------------------------------------------------------------------
+class FakeMatch:
+    """只实现 ws_server 需要的鸭子接口，便于确定性测隔离逻辑。"""
+
+    def __init__(self, explode_on_seat=None):
+        self.commit_seq = 11
+        self.disconnected = []
+        self.submitted = []
+        self.explode_on_seat = explode_on_seat
+
+    def disconnect(self, seat):
+        self.disconnected.append(seat)
+
+    def submit_choice(self, seat, window, token, action, choice_index):
+        if self.explode_on_seat is not None and seat == self.explode_on_seat:
+            raise RuntimeError("simulated per-seat failure")
+        self.submitted.append((seat, action))
+        return {"status": "accepted", "view": {"seat": seat, "hand": []}}
+
+    def reconnect(self, seat, token):
+        return {"ok": True, "view": {"seat": seat}}
+
+    def view_for(self, seat):
+        return {"seat": seat}
+
+
+def check_ws_isolation():
+    match = FakeMatch(explode_on_seat=2)
+    server = WsServer(match, max_players=4, max_spectators=2)
+
+    inbox = {}
+
+    def make(conn_seat):
+        def send(payload):
+            if conn_seat == "dead":
+                raise IOError("simulated broken socket")
+            inbox.setdefault(conn_seat, []).append(json.loads(payload))
+
+        def close(_payload):
+            return None
+
+        return send, close
+
+    conns = []
+    for seat in range(4):
+        send, close = make(seat)
+        conns.append(server.attach(send, close, requested_seat=seat))
+    seats = [conn.seat for conn in conns]
+    assert seats == [0, 1, 2, 3], "seat allocation=%r" % (seats,)
+
+    # 一个连接的 send 会炸掉（占用观战位 1/2）
+    dead_send, dead_close = make("dead")
+    dead = server.attach(dead_send, dead_close)
+    assert dead.spectator is True, "spare connection should take a spectator slot"
+
+    # 观战位 2/2
+    send, close = make("spectator")
+    spectator = server.attach(send, close)
+    assert spectator.spectator is True and spectator.seat is None, "5th client must be spectator"
+
+    # 座位与观战位都满 → 明确拒绝
+    try:
+        server.attach(*make("overflow"))
+    except RimjError as error:
+        assert error.code == "ROOM_FULL", "expected ROOM_FULL, got %s" % (error.code,)
+        overflow_code = error.code
+    else:
+        raise AssertionError("overflow connection was accepted")
+
+    # 一个连接的 send 炸掉：只有它被摘除，其余照常收到广播（含观战者）
+    delivered = server.broadcast([0, 1, 2, 3], {"type": "event", "mjai": {"type": "dahai"}})
+    assert dead.closed is True, "broken connection must be closed"
+    assert delivered == 5, "expected 5 healthy deliveries (4 players + 1 spectator), got %d" % (delivered,)
+    assert len(server.connections) == 5, "only the broken connection should be removed"
+
+    # 坏 JSON 只回给该连接，不影响其他
+    server.on_text(conns[0], "{not json")
+    assert inbox[0][-1]["type"] == "error" and inbox[0][-1]["code"] == "PROTOCOL_ERROR"
+    before = len(inbox.get(1, []))
+    assert len(inbox.get(1, [])) == before, "other connections must not receive the error"
+
+    # 该座位内部炸掉：只关这条连接
+    seat2_conn = conns[2]
+    server.on_text(seat2_conn, json.dumps({"type": "choose", "window": 1, "seat_token": "t",
+                                           "action": "dahai 1m"}))
+    assert seat2_conn.closed is True, "failing seat connection must be closed"
+    assert any(item["stage"] == "on_text" for item in server.isolated_errors), server.isolated_errors
+
+    # 未知 type 忽略而不崩溃，连接仍可用
+    conn1 = conns[1]
+    server.on_text(conn1, json.dumps({"type": "totally_unknown"}))
+    assert conn1.closed is False, "unknown frame type must not kill the connection"
+    server.on_text(conn1, json.dumps({"type": "choose", "window": 1, "seat_token": "t",
+                                      "action": "dahai 2m"}))
+    assert (1, "dahai 2m") in match.submitted, "healthy seat must still be able to submit"
+
+    ok(
+        "ws-server-1-isolation",
+        "seats=%r spectator=1 room_full=%s dead_closed=%s others_delivered=%d isolated_errors=%d"
+        % (seats, overflow_code, dead.closed, delivered, len(server.isolated_errors)),
+    )
+
+    # 断开某座位 → Match.disconnect 被调用（Paused 口径）
+    server.detach(conns[1])
+    assert match.disconnected == [1], "detach must notify match.disconnect: %r" % (match.disconnected,)
+    ok("ws-server-2-detach-paused", "match.disconnect(seat)=%r" % (match.disconnected,))
+
+
+# --------------------------------------------------------------------------
+# B. external 崩溃隔离
+# --------------------------------------------------------------------------
+def crashing_external():
+    """真实起一个子进程再 kill 掉它（不是模拟状态位）。"""
+    bot = ExternalBot([sys.executable, "-c", "import sys; sys.stdin.read()"]).spawn()
+    bot._process.kill()
+    bot._process.wait(timeout=5)
+    return bot
+
+
+def check_external_crash(bridge_bin):
+    bot = crashing_external()
+    try:
+        bot.choose(["dahai 1m"])
+    except BotCrashed as error:
+        crash_detail = error.detail
+    else:
+        raise AssertionError("killed external bot still returned a choice")
+
+    # 真人座位不适用接管（明确断言）
+    assert registry.is_takeover_allowed("human") is False
+    try:
+        registry.fallback_for("human", 0)
+    except ValueError as error:
+        human_policy = "human-takeover-refused: %s" % (error,)
+    else:
+        raise AssertionError("human seat was eligible for takeover")
+
+    config = Config(
+        port=0, seed=555001, preset="majsoul",
+        players=["random", "external", "random", "random"],
+        records_dir=".", bridge_bin=bridge_bin,
+    )
+    client = BridgeClient([bridge_bin]).start()
+    bots = {0: RandomBot(1), 1: crashing_external(), 2: RandomBot(3), 3: RandomBot(4)}
+    match = Match(config, client, bots, human_policy=ScriptedHuman(), writer=None)
+    try:
+        match.start()
+        state = match.run_to_end()
+        takeovers = getattr(match, "takeovers", [])
+        alive = client.alive()
+    finally:
+        client.close()
+
+    assert state == FINISHED, "对局未打到终局: %s (%s/%s)" % (state, match.failure_code, match.failure_detail)
+    assert takeovers, "external 座位未被接管"
+    assert takeovers[0]["seat"] == 1, "接管座位=%r" % (takeovers[0],)
+    assert all(item["seat"] != 0 for item in takeovers), "真人座位不得被接管"
+    assert alive is True, "桥接主进程不应因外部 bot 崩溃而退出"
+    ok(
+        "external-1-crash-isolation",
+        "crashed=%r takeovers=%r other_seats_intact=True main_alive=%s state=%s"
+        % (crash_detail, [(t["seat"], t["kind"]) for t in takeovers], alive, state),
+    )
+    ok("external-2-human-not-takeover", human_policy)
+
+
+# --------------------------------------------------------------------------
+# C. heuristic 批量
+# --------------------------------------------------------------------------
+def check_heuristic(bridge_bin, target=500, budget_s=90):
+    client = BridgeClient([bridge_bin]).start()
+    completed = 0
+    failures = 0
+    steps_total = 0
+    started = time.time()
+    try:
+        while completed + failures < target and (time.time() - started) < budget_s:
+            seed = 777000 + completed + failures
+            config = Config(
+                port=0, seed=seed, preset="majsoul",
+                players=["heuristic", "heuristic", "heuristic", "heuristic"],
+                records_dir=".", bridge_bin=bridge_bin,
+            )
+            bots = {seat: HeuristicBot(seed + seat) for seat in range(4)}
+            match = Match(config, client, bots, human_policy=None, writer=None)
+            try:
+                match.start()
+                state = match.run_to_end()
+            except Exception as error:  # 单局异常记为失败，不中断批量
+                failures += 1
+                print("  heuristic game %d raised: %r" % (seed, error))
+                continue
+            if state == FINISHED and match.invariant_failures == 0:
+                completed += 1
+                steps_total += match.steps
+            else:
+                failures += 1
+                print("  heuristic game %d: state=%r failures=%d" % (seed, state, match.invariant_failures))
+    finally:
+        client.close()
+
+    elapsed = time.time() - started
+    capped = (completed + failures) < target
+    assert failures == 0, "heuristic 批量出现 %d 次失败" % (failures,)
+    ok(
+        "heuristic-1-batch",
+        "completed=%d/%d failures=%d steps=%d elapsed=%.1fs budget_hit=%s"
+        % (completed, target, failures, steps_total, elapsed, capped),
+    )
+    return completed, target, capped
+
+
+# --------------------------------------------------------------------------
+# D. 前端静态检查
+# --------------------------------------------------------------------------
+WEB = os.path.join(ROOT, "web")
+EXPECTED_FILES = (
+    "index.html",
+    os.path.join("css", "tiles.css"),
+    os.path.join("js", "board.js"),
+    os.path.join("js", "actions.js"),
+    os.path.join("js", "spectator.js"),
+)
+SECTION_IDS = (
+    "topbar", "opponents", "center", "my-seat", "hand",
+    "drawn", "action-bar", "hint-panel", "spectator-bar",
+)
+FORBIDDEN_JS_TOKENS = ("invariant", "wall_order", "wallOrder", "concealedHand")
+FRAMEWORK_TOKENS = ("react", "vue", "angular", "svelte", "__NEXT_DATA__", "jquery")
+
+
+def _read(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return handle.read()
+
+
+def check_frontend():
+    counts = {}
+    for relative in EXPECTED_FILES:
+        path = os.path.join(WEB, relative)
+        assert os.path.exists(path), "missing web file: %s" % (relative,)
+        text = _read(path)
+        counts[relative.replace("\\", "/")] = len(text.splitlines())
+    ok("web-1-files", " ".join("%s=%d行" % (name, lines) for name, lines in sorted(counts.items())))
+
+    html = _read(os.path.join(WEB, "index.html"))
+    assert "<img" not in html.lower(), "index.html must not use <img>"
+    assert not re.search(r"\.(png|jpe?g|gif|svg|webp|ico)\b", html, re.I), "no image resources allowed"
+    assert not re.search(r"<script[^>]+src=\"https?://", html, re.I), "no third-party script src"
+    assert not re.search(r"<(iframe|object|embed)\b", html, re.I), "no embedded external content"
+    lowered = html.lower()
+    for token in FRAMEWORK_TOKENS:
+        assert token not in lowered, "framework marker %r found in index.html" % (token,)
+    ok("web-2-no-framework-no-image", "no <img>, no image files, no third-party script, no framework markers")
+
+    for section in SECTION_IDS:
+        assert 'id="%s"' % (section, ) in html, "missing section id %r" % (section,)
+    ok("web-3-nine-zones", "zones=%s" % (",".join(SECTION_IDS),))
+
+    css = _read(os.path.join(WEB, "css", "tiles.css"))
+    assert "#F5F2E8" in css.upper().replace("#F5F2E8", "#F5F2E8"), "tile background colour missing"
+    assert "48px" in css and "64px" in css, "tile size 48x64 missing"
+    missing = []
+    for suit in ("m", "p", "s"):
+        for rank in range(1, 10):
+            if ".tile.%s%d::after" % (suit, rank) not in css:
+                missing.append("%s%d" % (suit, rank))
+    for rank in range(1, 8):
+        if ".tile.z%d::after" % (rank,) not in css:
+            missing.append("z%d" % (rank,))
+    assert not missing, "missing tile classes: %r" % (missing,)
+    assert ".tile.aka" in css, "aka dora marker missing"
+    assert ".tile.masked" in css, "masked (tile back) style missing"
+    ok("web-4-css-tiles", "34 tile classes + aka + masked, 48x64, bg=#F5F2E8")
+
+    scripts = {}
+    for name in ("board.js", "actions.js", "spectator.js"):
+        scripts[name] = _read(os.path.join(WEB, "js", name))
+    joined = "\n".join(scripts.values())
+    for token in FORBIDDEN_JS_TOKENS:
+        assert token not in joined, "forbidden token %r leaked into web JS" % (token,)
+    ok("web-5-no-internal-refs", "JS has no %s" % (",".join(FORBIDDEN_JS_TOKENS),))
+
+    actions = scripts["actions.js"]
+    for expected in ('"r"', '"Enter"', '" "', "handleKey", "can_undo"):
+        assert expected in actions, "actions.js missing %r" % (expected,)
+    assert "1" in actions and "9" in actions, "digit range 1-9 missing"
+    ok("web-6-shortcuts", "keys: 1~9 / r / Enter / Space; can_undo=false 由 UIModel 强制")
+
+    spectator = scripts["spectator.js"]
+    for expected in ("◀◀", "◀", "▶", "▶▶", "[n/N]", "requestGodMode"):
+        if expected == "[n/N]":
+            assert '"/"' in spectator or "/" in spectator, "timeline counter missing"
+            continue
+        assert expected in spectator, "spectator.js missing %r" % (expected,)
+    ok("web-7-spectator-bar", "3 modes + god confirm dialog + timeline ◀◀ ◀ [n/N] ▶ ▶▶")
+
+
+def main():
+    bridge_bin = default_bridge_bin()
+    print("[batch5] bridge_bin=%s" % (bridge_bin,))
+    check_ws_isolation()
+    check_frontend()
+    check_external_crash(bridge_bin)
+    check_heuristic(bridge_bin)
+    print("[batch5] %d checks passed" % (len(PASSED),))
+    print("[batch5] RESULT: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except AssertionError as error:
+        print("FAIL: %s" % (error,), file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>rimj · 日麻规则服务器</title>
+<link rel="stylesheet" href="css/tiles.css">
+</head>
+<body>
+<!-- 九分区：顶栏 / 他家×3 / 中央牌河 / 我的座位 / 手牌区 / 摸牌位 / 动作栏 / 提示区 / 观战条 -->
+<div id="app" class="layout">
+
+  <header id="topbar" class="zone zone-topbar">
+    <span id="round-info" class="info">东1局 0本场</span>
+    <span id="score-board" class="info">25000 / 25000 / 25000 / 25000</span>
+    <span id="wall-remaining" class="info">余 70</span>
+    <span id="dora-box" class="info">宝牌 指示</span>
+  </header>
+
+  <section id="opponents" class="zone zone-opponents">
+    <div id="opponent-2" class="opponent" data-seat="2"></div>
+    <div id="opponent-3" class="opponent" data-seat="3"></div>
+    <div id="opponent-1" class="opponent" data-seat="1"></div>
+  </section>
+
+  <section id="center" class="zone zone-center">
+    <div id="discard-field" class="discards"></div>
+    <div id="turn-marker" class="turn-marker"></div>
+  </section>
+
+  <section id="my-seat" class="zone zone-myseat">
+    <div id="my-melds" class="melds"></div>
+  </section>
+
+  <section id="hand" class="zone zone-hand">
+    <div id="hand-tiles" class="hand"></div>
+  </section>
+
+  <section id="drawn" class="zone zone-drawn">
+    <div id="drawn-tile" class="drawn"></div>
+  </section>
+
+  <section id="action-bar" class="zone zone-actions">
+    <div id="action-buttons" class="actions"></div>
+  </section>
+
+  <section id="hint-panel" class="zone zone-hint">
+    <span id="hint-text" class="hint">提示</span>
+    <button id="hint-toggle" type="button">隐藏提示</button>
+  </section>
+
+  <footer id="spectator-bar" class="zone zone-spectator">
+    <span id="mode-badge" class="badge">跟随</span>
+    <button id="mode-follow" type="button">跟随</button>
+    <button id="mode-god" type="button">上帝视角</button>
+    <button id="mode-replay" type="button">复盘</button>
+    <span id="mode-banner" class="banner"></span>
+    <span class="timeline">
+      <button id="seek-first" type="button">◀◀</button>
+      <button id="seek-prev" type="button">◀</button>
+      <span id="step-counter">[0/0]</span>
+      <button id="seek-next" type="button">▶</button>
+      <button id="seek-last" type="button">▶▶</button>
+    </span>
+  </footer>
+
+</div>
+
+<div id="confirm-dialog" class="dialog" hidden>
+  <p id="confirm-text"></p>
+  <button id="confirm-ok" type="button">确认</button>
+  <button id="confirm-cancel" type="button">返回</button>
+</div>
+
+<script src="js/board.js"></script>
+<script src="js/actions.js"></script>
+<script src="js/spectator.js"></script>
+</body>
+</html>

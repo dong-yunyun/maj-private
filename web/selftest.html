@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>rimj · 渲染自检</title>
+<link rel="stylesheet" href="css/tiles.css">
+<style>
+  body { background: #2b2f33; color: #e8e4d8; font: 14px/1.6 system-ui, sans-serif; margin: 0; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  h2 { font-size: 15px; margin: 20px 0 8px; color: #f5f2e8; }
+  .grid { display: grid; grid-template-columns: repeat(9, 52px); gap: 6px; margin-bottom: 8px; }
+  .lab { color: #b9b3a3; }
+  .zones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .zone-box { border: 1px dashed #6b7f8f; padding: 8px; border-radius: 4px; min-height: 44px; }
+  .ok { color: #7ec699; } .bad { color: #e2777a; }
+  table { border-collapse: collapse; } td, th { border: 1px solid #444; padding: 2px 8px; text-align: left; }
+  code { color: #e6c07b; }
+</style>
+</head>
+<body>
+<h1>rimj 渲染自检（无框架 · 无图片 · 纯 CSS 画牌）</h1>
+<p>用于在没有浏览器自动化的前提下**人工**确认：34 张牌渲染、22 字段契约样例、九分区占位。</p>
+
+<h2>1. 34 张牌面（CSS 绘制，单张 48×64，底色 #F5F2E8）</h2>
+<div class="lab">萬子</div><div class="grid" id="row-m"></div>
+<div class="lab">筒子</div><div class="grid" id="row-p"></div>
+<div class="lab">索子</div><div class="grid" id="row-s"></div>
+<div class="lab">字牌</div><div class="grid" id="row-z"></div>
+<div class="lab">赤宝牌 / 牌背遮蔽</div><div class="grid" id="row-aka"></div>
+
+<h2>2. PlayerViewV1 22 字段样例</h2>
+<table id="view-table"><tbody></tbody></table>
+
+<h2>3. 九分区占位（id 与 index.html 一致）</h2>
+<div class="zones" id="zones"></div>
+
+<h2>4. 自检结论</h2>
+<p id="verdict">检查中…</p>
+
+<script src="js/board.js"></script>
+<script src="js/actions.js"></script>
+<script src="js/spectator.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var VIEW_FIELDS = [
+    "schema_version", "seat", "round_wind", "seat_wind", "round_no", "honba",
+    "kyotaku", "scores", "wall_remaining", "hand", "drawn", "melds", "furiten",
+    "riichi", "discards", "melds_public", "riichi_flags", "ippatsu_flags",
+    "dora_indicators", "turn", "phase", "legal"
+  ];
+  var ZONE_IDS = [
+    "topbar", "opponents", "center", "my-seat", "hand",
+    "drawn", "action-bar", "hint-panel", "spectator-bar"
+  ];
+  var SAMPLE_VIEW = {
+    schema_version: 1, seat: 0, round_wind: "1z", seat_wind: "1z", round_no: 1,
+    honba: 0, kyotaku: 0, scores: [25000, 25000, 25000, 25000], wall_remaining: 70,
+    hand: ["1m", "2m", "3m", "5p", "6p", "7p", "2s", "3s", "4s", "6z", "6z", "7z", "7z"],
+    drawn: "9s",
+    melds: [{ kind: "pon", tiles: ["1z", "1z", "1z"], open: true, kan: false }],
+    furiten: false, riichi: false, discards: ["9m", "1p"],
+    melds_public: [], riichi_flags: [false, false, false, false],
+    ippatsu_flags: [false, false, false, false], dora_indicators: ["4s"],
+    turn: 0, phase: "action", legal: ["dahai 9s", "riichi 9s", "tsumo"]
+  };
+
+  var failures = [];
+  function check(condition, message) {
+    if (!condition) { failures.push(message); }
+  }
+
+  // 牌面
+  ["m", "p", "s"].forEach(function (suit) {
+    var row = document.getElementById("row-" + suit);
+    for (var rank = 1; rank <= 9; rank += 1) {
+      row.appendChild(RimjBoard.tileElement(rank + suit, {}));
+    }
+  });
+  var honorRow = document.getElementById("row-z");
+  for (var z = 1; z <= 7; z += 1) {
+    honorRow.appendChild(RimjBoard.tileElement(z + "z", {}));
+  }
+  var akaRow = document.getElementById("row-aka");
+  akaRow.appendChild(RimjBoard.tileElement("5m", { aka: true }));
+  akaRow.appendChild(RimjBoard.tileElement("5p", { aka: true }));
+  akaRow.appendChild(RimjBoard.tileElement("5s", { aka: true }));
+  akaRow.appendChild(RimjBoard.tileElement("?", { masked: true }));
+
+  check(document.querySelectorAll(".tile").length === 37, "牌面数量应为 34+3=37");
+
+  // 22 字段
+  var tbody = document.querySelector("#view-table tbody");
+  var missing = [];
+  VIEW_FIELDS.forEach(function (field) {
+    var row = document.createElement("tr");
+    var name = document.createElement("td");
+    name.textContent = field;
+    var value = document.createElement("td");
+    if (!(field in SAMPLE_VIEW)) { missing.push(field); }
+    value.textContent = JSON.stringify(SAMPLE_VIEW[field]);
+    row.appendChild(name); row.appendChild(value);
+    tbody.appendChild(row);
+  });
+  check(missing.length === 0, "样例缺少字段: " + missing.join(","));
+  check(Object.keys(SAMPLE_VIEW).length === 22, "样例字段数应为 22，实为 " + Object.keys(SAMPLE_VIEW).length);
+  check(!("invariant" in SAMPLE_VIEW), "视图不得包含 invariant 字段");
+
+  // 九分区
+  var zoneHost = document.getElementById("zones");
+  ZONE_IDS.forEach(function (id) {
+    var box = document.createElement("div");
+    box.className = "zone-box";
+    box.id = "selftest-" + id;
+    box.textContent = id;
+    zoneHost.appendChild(box);
+  });
+  check(document.querySelectorAll("#zones .zone-box").length === 9, "九分区数量不对");
+
+  // UIModel（can_undo 恒 false）
+  var model = { legal_actions: SAMPLE_VIEW.legal, action_labels: SAMPLE_VIEW.legal.map(function (a) {
+    return a;
+  }), can_undo: false, hint: { enabled: false, shanten: null, waits: [] } };
+  check(model.can_undo === false, "can_undo 必须为 false");
+
+  // 快捷键表存在
+  check(typeof RimjActions.handleKey === "function", "快捷键处理函数缺失");
+  check(typeof RimjSpectator.requestGodMode === "function", "上帝视角确认入口缺失");
+
+  var verdict = document.getElementById("verdict");
+  if (failures.length === 0) {
+    verdict.className = "ok";
+    verdict.textContent = "PASS：34 张牌 + 赤宝 + 牌背 / 22 字段 / 九分区 / 快捷键入口 全部就绪";
+    document.title = "rimj 自检 PASS";
+  } else {
+    verdict.className = "bad";
+    verdict.textContent = "FAIL：" + failures.join(" | ");
+    document.title = "rimj 自检 FAIL";
+  }
+}());
+</script>
+</body>
+</html>

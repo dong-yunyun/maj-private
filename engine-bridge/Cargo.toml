@@ -1,0 +1,38 @@
+[package]
+name = "riichi-bridge"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "REQ-20261214-001 MOD-001: riichi-mahjong engine host (window primitives, per-step I1~I6 invariants, seat projection, snapshots, record lines)"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+riichi-mahjong = { path = "../vendor/riichi-mahjong", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[lib]
+name = "riichi_bridge"
+path = "src/lib.rs"
+
+[[bin]]
+name = "riichi-bridge"
+path = "src/main.rs"
+
+[[example]]
+name = "b01_majsoul"
+path = "examples/b01_majsoul.rs"
+
+[[example]]
+name = "wanju_stress"
+path = "examples/wanju_stress.rs"
+
+[[example]]
+name = "determinism_check"
+path = "examples/determinism_check.rs"
+
+[[example]]
+name = "speed_probe"
+path = "examples/speed_probe.rs"

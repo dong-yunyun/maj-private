@@ -1,0 +1,132 @@
+<#
+.SYNOPSIS
+    测试聚合入口（F-143 / FP-001）。
+
+.PARAMETER Suite
+    static      职责级单源门禁 R1~R7（tests/isolation/check_static.py）+ Python 语法自检
+    unit        engine-bridge 单元/集成测试
+    functional  真实执行 b01_majsoul / determinism_check / speed_probe
+    isolation   隔离/视图白名单测试（待批次 3）
+    consistency REQ-804 一致性用例（待批次 3）
+    all         static + unit + functional（其余套件待批次 3）
+#>
+[CmdletBinding()]
+param(
+    [ValidateSet('static', 'unit', 'functional', 'isolation', 'consistency', 'all')]
+    [string]$Suite = 'unit'
+)
+
+$ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'lib.ps1')
+. (Join-Path $PSScriptRoot 'env.ps1')
+
+$RepoRoot = $env:RIMJ_REPO_ROOT
+$RustTarget = $env:RIMJ_RUST_TARGET
+$Cargo = $env:RIMJ_CARGO
+
+Write-Log "===== test suite=$Suite ====="
+Write-Log "repo_writable    = $env:RIMJ_REPO_WRITABLE"
+Write-Log "CARGO_TARGET_DIR = $env:CARGO_TARGET_DIR"
+Write-Log "TMP              = $env:TMP"
+
+$failed = 0
+
+# ---- static：R1~R7 静态可核查规则（任一违例即非 0） ------------------
+if ($Suite -in @('static', 'all')) {
+    $python = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -eq $python) {
+        Write-Log '----- [static] -----'
+        Write-Log '  FAIL: 未找到 python，无法执行 R1~R7 断言（不得以 SKIP 放行）'
+        $failed += 1
+    }
+    else {
+        $checker = Join-Path $RepoRoot 'tests\isolation\check_static.py'
+        $code = Invoke-Step -Label 'static-r1-r7' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', $checker
+        )
+        if ($code -ne 0) { $failed += 1 }
+    }
+}
+
+# ---- unit：engine-bridge 测试（TMP 镜像内执行） ---------------------
+if ($Suite -in @('unit', 'all')) {
+    $manifest = Sync-BridgeMirror -RepoRoot $RepoRoot -TmpRoot $env:TMP
+    $code = Invoke-Step -Label 'bridge-test' -Command $Cargo -Arguments @(
+        $RustTarget, 'test', '--offline', '--all-features', '--manifest-path', $manifest
+    )
+    if ($code -ne 0) { $failed += 1 }
+}
+
+# ---- functional：真实执行可执行示例（不再 SKIP） ---------------------
+if ($Suite -in @('functional', 'all')) {
+    $manifest = Sync-BridgeMirror -RepoRoot $RepoRoot -TmpRoot $env:TMP
+    foreach ($example in @('b01_majsoul', 'determinism_check', 'speed_probe')) {
+        $code = Invoke-Step -Label "example-$example" -Command $Cargo -Arguments @(
+            $RustTarget, 'run', '--release', '--offline', '--all-features',
+            '--manifest-path', $manifest, '--example', $example
+        )
+        if ($code -ne 0) { $failed += 1 }
+    }
+
+    # 端到端：1 真人（脚本模拟）+ 3 机器打完一整局（含断线重连 / 过期窗口用例）。
+    $code = Invoke-Step -Label 'bridge-bin' -Command $Cargo -Arguments @(
+        $RustTarget, 'build', '--release', '--offline', '--all-features',
+        '--bin', 'riichi-bridge', '--manifest-path', $manifest
+    )
+    if ($code -ne 0) {
+        $failed += 1
+    }
+    else {
+        $env:RIMJ_BRIDGE_BIN = Join-Path $env:CARGO_TARGET_DIR 'release\riichi-bridge.exe'
+        # 记录目录由 pwsh 预建：受沙箱限制，Python 侧不能自行创建目录，只能写文件。
+        $seedBase = 20261214
+        $env:RIMJ_E2E_SEED = "$seedBase"
+        $recordsRoot = Join-Path $env:TMP 'rimj-records'
+        foreach ($offset in @(0, 1, 2)) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $recordsRoot "$($seedBase + $offset)") -ErrorAction SilentlyContinue | Out-Null
+        }
+        $env:RIMJ_RECORDS_DIR = $recordsRoot
+        $code = Invoke-Step -Label 'e2e-full-game' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\integration\e2e_full_game.py')
+        )
+        if ($code -ne 0) { $failed += 1 }
+
+        # 服务层 / 视图层检查（WS 六项 + HTTP 五路由 + 观战隔离 + 定时器）。
+        # 注意：记录目录必须由 pwsh 预建——沙箱下 Python 不能创建目录（环境绕行，非设计选择）。
+        $checkData = Join-Path $env:TMP 'rimj-checks'
+        New-Item -ItemType Directory -Force -Path (Join-Path $checkData 'replays\20261214') -ErrorAction SilentlyContinue | Out-Null
+        $env:RIMJ_CHECK_DATA = $checkData
+        $code = Invoke-Step -Label 'server-checks' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\server_checks.py')
+        )
+        if ($code -ne 0) { $failed += 1 }
+
+        # 批次 5：ws_server 连接隔离 / external 崩溃隔离 / heuristic 批量 / 前端静态。
+        $code = Invoke-Step -Label 'batch5-checks' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\batch5_checks.py')
+        )
+        if ($code -ne 0) { $failed += 1 }
+
+        # 批次 6：真实监听 + 真实 socket 的 WS Upgrade 串联（含 /healthz 的 invariant_seq）。
+        $env:RIMJ_RECORDS_DIR = $recordsRoot
+        $code = Invoke-Step -Label 'serve-smoke' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\serve_smoke.py')
+        )
+        if ($code -ne 0) { $failed += 1 }
+    }
+}
+
+foreach ($placeholder in @('isolation', 'consistency')) {
+    if ($Suite -eq $placeholder) {
+        Write-Log "----- [$placeholder] -----"
+        Write-Log "  SKIP: $placeholder 套件在批次 3 实现（tests/$placeholder/）；本轮不跑，避免空套件误报通过"
+    }
+}
+
+if ($failed -ne 0) {
+    Write-Log "RESULT: FAIL ($failed failing step(s))"
+    exit 1
+}
+Write-Log 'RESULT: OK'
+exit 0

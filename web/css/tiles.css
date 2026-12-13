@@ -1,0 +1,73 @@
+/* 34 种牌面纯 CSS（REQ-601/REQ-605）：无图片、无字体包，单张 48×64px，底色 #F5F2E8。 */
+
+:root {
+  --tile-bg: #F5F2E8;
+  --tile-edge: #d8d2c0;
+  --tile-ink: #1d1a14;
+  --aka-ink: #c0392b;
+}
+
+.tile {
+  display: inline-block;
+  width: 48px;
+  height: 64px;
+  box-sizing: border-box;
+  border: 1px solid var(--tile-edge);
+  border-radius: 4px;
+  background: var(--tile-bg);
+  color: var(--tile-ink);
+  font: 20px/64px "Segoe UI Symbol", "Noto Sans Symbols", sans-serif;
+  text-align: center;
+  vertical-align: bottom;
+  user-select: none;
+}
+
+.tile.masked {
+  background: repeating-linear-gradient(45deg, #6b7f8f, #6b7f8f 4px, #55697a 4px, #55697a 8px);
+  color: transparent;
+}
+
+.tile.selected {
+  outline: 3px solid #f39c12;
+  transform: translateY(-6px);
+}
+
+.tile.aka { color: var(--aka-ink); }
+
+/* 萬子 1m-9m */
+.tile.m1::after { content: "一萬"; } .tile.m2::after { content: "二萬"; }
+.tile.m3::after { content: "三萬"; } .tile.m4::after { content: "四萬"; }
+.tile.m5::after { content: "五萬"; } .tile.m6::after { content: "六萬"; }
+.tile.m7::after { content: "七萬"; } .tile.m8::after { content: "八萬"; }
+.tile.m9::after { content: "九萬"; }
+
+/* 筒子 1p-9p */
+.tile.p1::after { content: "①"; } .tile.p2::after { content: "②"; }
+.tile.p3::after { content: "③"; } .tile.p4::after { content: "④"; }
+.tile.p5::after { content: "⑤"; } .tile.p6::after { content: "⑥"; }
+.tile.p7::after { content: "⑦"; } .tile.p8::after { content: "⑧"; }
+.tile.p9::after { content: "⑨"; }
+
+/* 索子 1s-9s */
+.tile.s1::after { content: "一索"; } .tile.s2::after { content: "二索"; }
+.tile.s3::after { content: "三索"; } .tile.s4::after { content: "四索"; }
+.tile.s5::after { content: "五索"; } .tile.s6::after { content: "六索"; }
+.tile.s7::after { content: "七索"; } .tile.s8::after { content: "八索"; }
+.tile.s9::after { content: "九索"; }
+
+/* 字牌 1z-7z：東南西北白發中 */
+.tile.z1::after { content: "東"; } .tile.z2::after { content: "南"; }
+.tile.z3::after { content: "西"; } .tile.z4::after { content: "北"; }
+.tile.z5::after { content: "白"; } .tile.z6::after { content: "發"; }
+.tile.z7::after { content: "中"; }
+
+/* 赤宝牌标记（REQ-605）：赤五右下角红点 */
+.tile.aka::before {
+  content: "";
+  position: absolute;
+  margin: 44px 0 0 -8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--aka-ink);
+}
