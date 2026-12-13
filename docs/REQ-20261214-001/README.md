@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261214-001
 - 类型：normal
-- 阶段：design_p2_review（第二阶段评审）
+- 阶段：development（代码开发）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261214-001/`
 - 版本化副本（本目录）：`docs/REQ-20261214-001/`，随代码提交，历史即版本
@@ -18,6 +18,7 @@
 | `design-p1.md` | 一阶段（需求分析）设计 |
 | `design-p2.md` | 二阶段（详细）设计 |
 | `traceability.md` | REQ→FP→TP 追溯矩阵 |
+| `dev-report.md` | 开发完成报告（含验证证据） |
 | `reviews/clarification_review-r1.md` | 评审记录 |
 | `reviews/clarification_review-r2.md` | 评审记录 |
 | `reviews/clarification_review-r3.md` | 评审记录 |
