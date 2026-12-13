@@ -23,7 +23,7 @@
 | `src/rimj/bridge/client.py` | JSONL 子进程客户端（单飞锁 + 读线程） | `start/new_game/wall/submit/view/options/snapshot/restore/fingerprint/replay` |
 | `src/rimj/session/match.py` | 会话状态机（窗口守卫顺序 / W3 / W4 / 令牌 / 重连 / 让座 / 计时器 / recheck / 快照恢复） | `advance/run_session/submit_choice/reconnect/lock_godmode/snapshot_to/restore_from`；`session_lock` 串行化 |
 | `src/rimj/session/human.py` | 真人 WS 网关：下发 options → 阻塞等上行（270s 提示、300s 超时） | `bind/unbind/emit/wait_choice/deliver/pending_for` |
-| `src/rimj/session/timers.py` | 最小堆计时器（真人 300s / 机器 3s） | `arm/arm_for_seat/cancel/elapsed_ms/remaining_ms/due` |
+| `src/rimj/session/timers.py` | 最小堆计时器（真人 300s / 机器 3s） | `arm/arm_for_seat/cancel/elapsed_ms/remaining_ms/reconnect_remaining_ms/due` |
 | `src/rimj/server/` | HTTP 路由、RFC6455 帧层、连接↔席位、**复盘对账注入点** | `RimjHttpServer(replay_verifier=…)`、`make_upgrade_handler`、`ws_server.WsServer` |
 | `src/rimj/telemetry/` | 阶段标记日志 + `/healthz` 字段装配（单一来源） | `STAGE_TAGS`、`emit(stage,...)`、`healthz_payload(provider, config)` |
 | `src/rimj/records/writer.py` | `events.jsonl`（引擎 `RecordLine` 原文）+ `meta/settlement/snapshot`（原子写） | `append_line/write_meta/write_settlement/write_snapshot` |
@@ -50,7 +50,8 @@
 **你自己的 shell 不可用**（`sandbox-local: windows-acl workspace grant failed: Win32 5`）。
 用 `req_verify(names=["build"|"unit"|"lint"|"functional"|"nfr"])`；日志在
 `.requirements/REQ-20261214-001/evidence/EV-*-*.log`。**注意：stdout 过长时插件只保留尾部**，
-早期 PASS 行可能被截掉——以 `exitCode: 0` + 末尾 `RESULT: OK` 为准。
+早期 PASS 行可能被截掉——以 `exitCode: 0` + 末尾 `RESULT: OK` 为准；需要逐条真值的断言
+应把证据行写到 stderr（stderr 段完整保留）。
 
 ### 3.2 宿主 shell 的四条硬约束（已在 `scripts/lib.ps1` 封装）
 
@@ -99,8 +100,8 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
 |---|---|
 | `build` | `pwsh -NoProfile -File scripts/build.ps1` → `cargo build --release --offline`（`+stable-x86_64-pc-windows-gnu`，TMP 镜像） |
 | `unit` | `pwsh -NoProfile -File scripts/test.ps1 -Suite unit` → `cargo test --offline --all-features` |
-| `lint` | `pwsh -NoProfile -File scripts/test.ps1 -Suite static`（`check_static.py` R1~R8 + `run_isolation.py` 13 项） |
-| `functional` | `pwsh -NoProfile -File scripts/test.ps1 -Suite functional` |
+| `lint` | `pwsh -NoProfile -File scripts/test.ps1 -Suite static`（`check_static.py` R1~R8 + `run_isolation.py` 13 项，见 `test.ps1:51`） |
+| `functional` | `pwsh -NoProfile -File scripts/test.ps1 -Suite functional`（含 `serve_smoke`、`ws_e2e`、`snapshot_replay_case`） |
 | `nfr` | `pwsh -NoProfile -File scripts/stress_engine.ps1`（默认 **10000 局**，判据 `basis=round`、门槛 2000 µs） |
 
 * `functional` 依次跑：3 个 Rust 示例 + e2e 整局 + `server_checks.py` + `batch5_checks.py` +
@@ -108,10 +109,10 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
   `tests/integration/snapshot_replay_case.py`（快照恢复 + 复盘三跳转点对账）。
 * `isolation` / `consistency` 仍显式 SKIP（不允许空套件假装通过）。
 * 引擎自带基线（271 项）：`scripts/build.ps1 -Task baseline`。
-* **Q-006 判据口径**：依据 **ESC-005** 真人裁决（`.requirements/REQ-20261214-001/state.json` 的
-  `escalations`，decision 开头「裁示 A：Q-006 的『单局 <2ms』按『每个 round』计」），
-  判据为 **per_round mean < 2000 µs**，门槛不变；压测同时打印 `per_round` 与 `per_game` 两组数字
-  （per_game 仅作透明保留，不作为判据）。
+* **Q-006 判据口径（F-050 可追溯）**：见 `.requirements/REQ-20261214-001/state.json` 的
+  `escalations` 中 `ESC-005`，其 `decision` 开头为「**裁示 A：Q-006 的「单局 <2ms」按「每个 round」计，
+  门槛维持 2ms 不变**」；判据为 **per_round mean < 2000 µs**，压测同时打印 `per_round` 与 `per_game`
+  两组数字（`per_game` 仅作口径透明保留，不作为判据）。
 
 ## 7. 三条不可违反的红线
 
@@ -161,7 +162,8 @@ docs/REQ-20261214-001/  .requirements/REQ-20261214-001/
 * **代码未提交**：仓库对门禁 shell 只读（ESC-006 已确认是受限 token 而非 ACL）。提交用
   `scripts/git_commit.ps1`（**受维护脚本**：可写性探针 → `git add -A` → `git commit -F <UTF-8 消息文件>`
   → 打印 `git log -1 --oneline`；只在「需要把工作区变更落库」时由有权限侧执行）。
-* `scripts/diag.ps1` 是 ESC-004 期间的调试探针，**待删除**（删除需在可写环境执行，见上一行脚本的提交批次）。
+* `scripts/diag.ps1` 是 ESC-004 期间的调试探针，**待删除**：由提出人在提交时 `git rm scripts/diag.ps1`。
+  `build.ps1` 已移除「每次尝试删除 diag.ps1」的逻辑（F-049），构建不再触碰仓库文件。
 * `Cargo.lock` 未入库（仓库只读）；构建依赖 TMP 镜像每次重解析（约 40s/次）。
 * `data/records` 落 TMP + 预建目录（环境绕行）；`snapshot.json` 同目录原子替换（每 50 步一个恢复点）。
 * `heuristic_bot` 是可见信息启发式，不是真向听计算。
