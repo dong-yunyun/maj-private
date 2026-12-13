@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261214-001
 - 类型：normal
-- 阶段：design_p1_review（第一阶段评审）
+- 阶段：design_p2（第二阶段设计）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261214-001/`
 - 版本化副本（本目录）：`docs/REQ-20261214-001/`，随代码提交，历史即版本
@@ -16,6 +16,7 @@
 | `clarification.md` | 澄清件（范围/验收/约束） |
 | `feasibility.md` | 可行性评估 |
 | `design-p1.md` | 一阶段（需求分析）设计 |
+| `design-p2.md` | 二阶段（详细）设计 |
 | `traceability.md` | REQ→FP→TP 追溯矩阵 |
 | `reviews/clarification_review-r1.md` | 评审记录 |
 | `reviews/clarification_review-r2.md` | 评审记录 |
