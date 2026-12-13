@@ -24,6 +24,7 @@
 | `reviews/design_p1_review-r2.md` | 评审记录 |
 | `reviews/design_p1_review-r3.md` | 评审记录 |
 | `reviews/design_p1_review-r4.md` | 评审记录 |
+| `reviews/design_p1_review-r5.md` | 评审记录 |
 
 ## 版本说明
 
