@@ -121,7 +121,7 @@
 | 分支 | `req/REQ-20261214-001` |
 | base commit | `b84d728fa00e` |
 | 代码 HEAD | **无法读取**（本会话无可用 shell，`git` 不可执行；不编造 SHA） |
-| 文档镜像提交 | `16acf8a`（`req_artifact` 自动写 `docs/REQ-20261214-001` 时产生；`docs/` 被排除在代码指纹之外） |
+| 文档镜像提交 | `16acf8a`、`a23b2a1`（每次交付件提交自动产生一条；`docs/` 被排除在代码指纹之外） |
 | 证据代码指纹 | 最终五槽（EV-070~EV-074）均为 `5b7526ccb8…`，即「同一份当前代码」 |
 | 变更文件数 | 约 67（见 §1） |
 | 引擎快照 | tarball `e72f8a93c3966472f38b9431c63cce5605526099b958b7943aebab9853352e20`；`vendor/` 78 文件聚合 `8a443a5c1d34981d…`；**零写入** |
@@ -132,8 +132,8 @@
 
 **代码未提交。** 原因：仓库 `D:\majiang` 对门禁宿主 shell 全只读（ESC-004 授权的写权限到本版仍未生效，
 `build.ps1` 每次打印 `repo_write_probe = DENIED`），且本会话无可用 shell，`git add/commit` 无法执行。
-`req_artifact` 能自动提交的只有 `docs/REQ-20261214-001` 文档镜像（本次产生 `16acf8a`，`docs/` 不计入代码指纹），
-**不包含任何源码**。
+`req_artifact` 能自动提交的只有 `docs/REQ-20261214-001` 文档镜像（每次交付件提交产生一条，
+如 `16acf8a`、`a23b2a1`；`docs/` 不计入代码指纹），**不包含任何源码**。
 **需要人工授权后由有权限侧执行 `git add -A && git commit`**（含 `AGENTS.md` 与批次 7 的 5 个源码/测试改动）；
 提交后工作区干净门禁才可解除，届时按约定重跑五槽（指纹会随提交变化）。
 
@@ -174,7 +174,7 @@
 | 能力 | 唯一实现 | 复用方 |
 |---|---|---|
 | 帧编解码（双向） | `src/rimj/server/ws_frame.py`（`FrameDecoder` 一套 `_next_frame`，按 mask 位分支） | `ws_server`、`main.py`(upgrade)、`serve_smoke`（客户端方向 `expect_masked=False`）、`server_checks` 双向 |
-| 关闭帧负载 | `ws_frame.close_payload`（`ws_frame.py:219`） | `ws_server._close_quietly`、`main.make_upgrade_handler` 的 `close` |
+| 关闭帧负载 | `ws_frame.close_payload`（`ws_frame.py:222`） | `ws_server._close_quietly`、`main.make_upgrade_handler` 的 `close` |
 | HTTP 缓冲/生命周期策略 | `src/rimj/server/router.py`（`Handler.rbufsize`、`RimjHttpServer.serving`） | `main.serve`、`server_checks.check_http`（同一入口，不再各自猜 serving 状态） |
 | SHA-256 摘要 | `engine-bridge/src/record_out.rs::digest_of` / `hex` | `snapshot.rs::digest`、`record_out::chain_step` |
 | 牌名文本 | `actparse::tile_name` | `project.rs`、`main.rs`、`driver` 文本生成 |
