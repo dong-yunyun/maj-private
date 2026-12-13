@@ -3,9 +3,9 @@
 - 需求 ID：REQ-20261214-001
 - 评估人：需求澄清人（req-clarifier）
 - 评估时间：2026-12-14
-- 关联交付件：`clarification.md`（同批提交，v3；CR-001 后基线 43 条）
+- 关联交付件：`clarification.md`（同批提交，v4；CR-001 后基线 43 条）
 - 技术栈口径：以澄清件 §8 为准（需求提出人确认，Q-001 = B）
-- 变更记录：v2 修 F-001 结论措辞；v3 修 F8 计数；v4 修 F-004（C5 对澄清件 §8.1 的断链引用改指 §8 的「与计划书的偏离」表）
+- 变更记录：v2 修 F-001 结论措辞；v3 修 F8 计数；v4 修 F-004（C5 对澄清件 §8.1 的断链引用改指 §8 的「与计划书的偏离」表）；**v5 已核对 C5 指向有效**——澄清件 v4 的该表已补「D6 引擎锁定」行（原口径 vendor + 锁定 commit / 冻结口径 tarball SHA-256 + 源码树指纹、main 快照未钉 commit），C5 引用的「未钉 commit」事实可在该表直接命中，其余内容未改
 
 ## 1. 结论
 
@@ -43,7 +43,7 @@
 | E5 | GNU 目标链接器是否可用 | 可用 | `C:\mingw64\bin\{gcc.exe, ld.exe, mingw32-make.exe}` 均存在 |
 | E6 | 引擎源码是否可用 | 可用，已解压为完整源码树（非仅压缩包） | `vendor\riichi-mahjong\Cargo.toml`（77 行：name=riichi-mahjong、v0.1.0、edition 2021、rust-version 1.88、features record/mjai/replay/runner/mortal、`full`）；`src/` 下 core/engine/rules/algorithm/record/mjai/replay/runner/mortal 全在；`data\shanten_lookup.bin` 在 |
 | E7 | 引擎示例与集成测试是否齐备 | 齐备 | `vendor\riichi-mahjong\examples\{b01.rs, engine_stress.rs, verify_extra.rs}`；`tests\{mortal_integration, replay_import, replay_parsers, replay_tracking}.rs` |
-| E8 | 引擎是否被钉到具体提交 | **否，是 main 分支快照** | 解压树内无 `.cargo_vcs_info.json`；`Cargo.toml:9` 只有 `repository = https://github.com/danxiaogu520/RiichiMahjong`，无 commit 记录 |
+| E8 | 引擎是否被钉到具体提交 | **否，是 main 分支快照** | 解压树内无 `.cargo_vcs_info.json`；`Cargo.toml:9` 只有 `repository = https://github.com/danxiaogu520/RiichiMahjong`，无 commit 记录（该事实已在澄清件 §8 偏离表 D6 行登记） |
 | E9 | 压缩包是否仍在 | 在（与解压树并存） | `vendor\riichi-mahjong.tar.gz` 存在 |
 | E10 | 是否已有可复用的构建产物 | **没有，需首次全量编译** | 探测 `vendor\riichi-mahjong\target` 返回 `os error 2 系统找不到指定的文件`（目录不存在，验证报告 §8 亦记载 target 已被清理以省 1.6 GB） |
 | E11 | 验证脚本是否在盘 | 在，且与验证报告 §8 清单一致 | `verify\python\{t2_fixed, t3_probe, t4_flow, t1_score, b01_test, introspect, introspect_pyriichi}.py` |
@@ -67,7 +67,7 @@
 | C2 | **临时目录必须可被子进程写入**（计划书点名的 `os error 5`） | 开发阶段首件：在 `D:\majiang\.tmp` 下执行一次真实编译（`req_verify` 记录退出码与日志） | 编译成功；若失败，日志含 `couldn't create a temp dir` / `os error 5` | 回退：把 `TMP`/`TEMP` 依次改指 `D:\majiang\.tmp` → `D:\majiang\data\tmp` → 用户可写的平台临时目录，逐个重试；全部失败则**不可回退，需人工介入**（需放宽会话授权工作区） |
 | C3 | **离线可构建**（codeload/crates.io 无法访问时不阻塞） | 开发阶段首件：断网（或确认网络不通）后跑一次 `cargo … build --all-features`（纯 vendor path 依赖） | 构建成功且未触发任何网络拉取 | 回退：只用 vendor path 依赖、不新增任何 crates.io 依赖（已写入澄清件 §8 关键依赖） |
 | C4 | **长连接层零第三方依赖可自研**（本机无任何 Web/长连接库，离线也无法安装） | 设计阶段给出帧层模块设计；开发阶段对握手/分片/掩码/关闭帧/超大帧逐项写单测（REQ-402） | 五项单测全绿，且不与任何第三方包耦合 | 回退：无第三方回退路径（澄清件已排除 fastapi/uvicorn/websockets 与 SSE/HTTP 轮询）；若自研帧层无法在工期内稳定，**不可回退，需人工介入**并评估是否放宽排除项 |
-| C5 | **引擎快照锁定方式可执行**（未钉 commit） | 开发阶段首件：对 `vendor/riichi-mahjong.tar.gz` 计算 SHA-256，并对 `Cargo.lock` + `src/**` 生成哈希清单写入文档 | 文档中出现 tar.gz SHA-256 与源码树指纹清单，且注明「main 快照、未钉 commit」 | 回退：无网络补 commit 的手段；只能以「内容哈希 + 源码树指纹」作为事实锁定，并在文档显式声明该局限（已写入澄清件 §8 的「与计划书的偏离」表） |
+| C5 | **引擎快照锁定方式可执行**（未钉 commit） | 开发阶段首件：对 `vendor/riichi-mahjong.tar.gz` 计算 SHA-256，并对 `Cargo.lock` + `src/**` 生成哈希清单写入文档 | 文档中出现 tar.gz SHA-256 与源码树指纹清单，且注明「main 快照、未钉 commit」 | 回退：无网络补 commit 的手段；只能以「内容哈希 + 源码树指纹」作为事实锁定，并在文档显式声明该局限（已写入澄清件 §8 的「与计划书的偏离」表 D6 行） |
 | C6 | **比对基准可离线运行** | 开发阶段：用 `verify/vendor` 下的 mahjong 2.3.0 跑 REQ-801 的复算，记录 golden 输出 | golden 文件生成成功，且 B01 四用例与其一致 | 回退：若该包不可用，则 REQ-801/802 失去自动判定依据，需降级为人工抽查（会削弱验收，须走 CR） |
 | C7 | **引擎自带测试为有效基线** | 开发阶段首件：跑 `cargo … test --all-features` | 271 passed / 0 failed（与验证报告「预期结果」一致） | 回退：若数量或结果与验证报告不符，判定为「引擎快照与验证报告不一致」，暂停开发并走 CR（不可自行放宽） |
 | C8 | **会话层仅在标准库上运行** | 评审阶段：检查依赖清单与运行环境（`pip list` 无新增包） | 无任何第三方依赖被引入 | 回退：无（澄清件已冻结该口径），如确需依赖必须走 CR |
@@ -96,7 +96,7 @@
 | F2 | 默认目标为 MSVC 导致「明明装了工具链却构建失败」 | 高（若忘记显式指定） | 中 | 所有脚本固化 GNU 目标后缀；`env` 脚本先校验目标存在 | `cargo … build` 在无额外人工步骤下成功 |
 | F3 | 长连接层自研帧协议的边界（分片、掩码、超大帧、半包）踩坑 | 中 | 中 | 把帧层独立成模块并先写单测再集成（REQ-402）；对关闭码做明确映射 | 五项帧层单测全绿 |
 | F4 | 会话层与引擎子进程之间的桥接稳定性（崩溃、半行 JSON、背压） | 中 | 中 | 子进程崩溃视为座位故障并替换（REQ-503）；桥接侧做逐行读取与超时 | 1000 局压测 0 失败（REQ-805） |
-| F5 | 引擎快照未钉 commit，上游后续变更导致「同代码不同结果」 | 低 | 中 | 以 tar.gz SHA-256 + 源码树指纹锁定（C5），并在文档显著声明 | 指纹写入文档且后续构建可复算一致 |
+| F5 | 引擎快照未钉 commit，上游后续变更导致「同代码不同结果」 | 低 | 中 | 以 tar.gz SHA-256 + 源码树指纹锁定（C5），并在文档显著声明（澄清件 §8 偏离表 D6 行） | 指纹写入文档且后续构建可复算一致 |
 | F6 | `Locked` 坑未正确处理导致大规模失败（历史上 500 局失败 246 局） | 中 | 高 | 驱动层强制 break 并以 500 局回归守住（REQ-202） | 500 局 0 失败 |
 | F7 | golden 期望值口径漂移（以比对库复算为准，未经人工核算） | 中 | 中 | 复核人抽查；golden 文件随代码版本化，变更需评审（REQ-801） | 自动回归 0 偏差 + 抽查无异议 |
 | F8 | 一次交付 13.5 天量导致评审无法收敛 | 中 | 中 | 澄清件已按能力分组给出 43 条可判定 REQ，便于逐组评审；若仍不收敛走 CR 分批（C9） | 评审在一个周期内出具结论 |
@@ -106,13 +106,14 @@
 
 | 计划书 | 现状/本需求口径 | 影响 |
 |---|---|---|
-| §7.5 D2「建议全 Rust（少一层桥接）」 | 提出人选定「引擎层原生 + 会话/服务层脚本」分层（澄清件 §8，已接受代价） | 目录结构与构建/测试命令需重新框定；多一层序列化与子进程管理 |
-| §3.2 cargo workspace 四 crate | 该结构作废，需 design-p1 重新框定 | 设计阶段必须产出新目录结构 |
+| §7.5 D2「建议全 Rust（少一层桥接）」 | 提出人选定「引擎层原生 + 会话/服务层脚本」分层（澄清件 §8，已接受代价，Q-001） | 目录结构与构建/测试命令需重新框定；多一层序列化与子进程管理 |
+| §3.2 cargo workspace 四 crate | 该结构作废，需 design-p1 重新框定（澄清件 §8 偏离表） | 设计阶段必须产出新目录结构 |
 | §4.4 默认 `tenhou-standard` | 被 Q-002 取代为 `majsoul` | 所有 golden 与压测基线按 majsoul |
 | §7.2 `TMP = D:\harnesstest\tmp` | 属旧工作区；本会话授权工作区为 `D:\majiang`，需改指（待实测） | 见 C2/F1 |
 | §S0 依赖 `tokio-tungstenite = "0.24"` | 离线缓存无此 crate；长连接层改自研（Q-009） | 见 C4/F3 |
 | §S8「万局 0 失败约 9 秒」单层 | 细化为三档（Q-006）：引擎万局 <2ms/局、会话千局 P95 <50ms、链路 100 局 0 失败 | 验收判据更严且可分层定位 |
-| §1.2「在范围内」含终端调试视图 | 经提出人裁决（选项 A）移入澄清件 §4 范围外，不作为交付物验收 | 澄清件 §4/§10/§10.1/§11 已同步；设计阶段不再为该项预留 MOD |
+| D6 引擎锁定 | vendor 源码 + 锁定 commit → 改为 tarball SHA-256 + 源码树指纹，main 快照未钉 commit（Q-008；澄清件 §8 偏离表 D6 行） | C5 的锁定证据方式据此确定 |
+| §1.2「在范围内」含终端调试视图 | 经 Q-013 裁决（= A）移入澄清件 §4 范围外，不作为交付物验收 | 澄清件 §4/§10/§10.1/§11 已同步；设计阶段不再为该项预留 MOD |
 
 ## 7. 建议
 
