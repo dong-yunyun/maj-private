@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261214-001
 - 类型：normal
-- 阶段：design_p2（第二阶段设计）
+- 阶段：design_p2_review（第二阶段评审）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261214-001/`
 - 版本化副本（本目录）：`docs/REQ-20261214-001/`，随代码提交，历史即版本
@@ -26,6 +26,7 @@
 | `reviews/design_p1_review-r3.md` | 评审记录 |
 | `reviews/design_p1_review-r4.md` | 评审记录 |
 | `reviews/design_p1_review-r5.md` | 评审记录 |
+| `reviews/design_p2_review-r1.md` | 评审记录 |
 
 ## 版本说明
 
