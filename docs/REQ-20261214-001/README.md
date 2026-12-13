@@ -35,6 +35,7 @@
 | `reviews/design_p2_review-r1.md` | 评审记录 |
 | `reviews/design_p2_review-r2.md` | 评审记录 |
 | `reviews/test_code_review-r1.md` | 评审记录 |
+| `reviews/test_code_review-r2.md` | 评审记录 |
 
 ## 版本说明
 
