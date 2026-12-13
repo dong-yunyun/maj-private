@@ -305,5 +305,39 @@ pub fn view_fields_json() -> Value {
     json!(PLAYER_VIEW_FIELDS)
 }
 
+#[cfg(test)]
+mod contract_tests {
+    use super::{view_fields_json, PLAYER_VIEW_FIELDS};
+
+    /// 单一来源：`engine-bridge/contracts/player_view_v1.fields.json`（Python 同读此文件）。
+    const CONTRACT_JSON: &str = include_str!("../contracts/player_view_v1.fields.json");
+
+    #[test]
+    fn player_view_fields_match_contract_json() {
+        let parsed: serde_json::Value = serde_json::from_str(CONTRACT_JSON).expect("contract json");
+        let fields: Vec<String> = parsed["fields"]
+            .as_array()
+            .expect("fields array")
+            .iter()
+            .map(|value| value.as_str().expect("field name").to_string())
+            .collect();
+        assert_eq!(fields.len(), 22, "contract must list 22 fields");
+        let declared: Vec<String> = PLAYER_VIEW_FIELDS.iter().map(|name| name.to_string()).collect();
+        assert_eq!(declared, fields, "project.rs PLAYER_VIEW_FIELDS != contract json");
+        // 实际投影白名单（`validate_view_fields` 用的同一常量）逐字等于契约。
+        let projected: Vec<String> =
+            serde_json::from_value(view_fields_json()).expect("fields json");
+        assert_eq!(projected, fields, "view_fields_json() != contract json");
+    }
+
+    #[test]
+    fn player_view_fields_are_unique() {
+        let mut names: Vec<&str> = PLAYER_VIEW_FIELDS.to_vec();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), 22, "duplicate field name in PLAYER_VIEW_FIELDS");
+    }
+}
+
 #[allow(dead_code)]
 fn _unused(_: TileType) {}

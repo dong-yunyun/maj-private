@@ -74,5 +74,30 @@
 <script src="js/board.js"></script>
 <script src="js/actions.js"></script>
 <script src="js/spectator.js"></script>
+<script>
+/* 真实上行（F-036）：连 WS → 收 welcome/options/view → 点按钮或快捷键发 choose。 */
+(function () {
+  "use strict";
+  var socket = RimjActions.connect("ws://" + window.location.host + "/");
+  socket.onopen = function () { window.__RIMJ_WS = true; };
+  RimjActions.bindKeys({
+    onSelectTile: function (index) {
+      var tiles = document.querySelectorAll("#hand-tiles .tile");
+      for (var i = 0; i < tiles.length; i += 1) {
+        tiles[i].classList.toggle("selected", i === index);
+      }
+    },
+    onRiichi: function () { RimjActions.sendChoice("riichi"); },
+    onConfirm: function () {
+      var first = document.querySelector("#action-buttons button");
+      if (first) { first.click(); }
+    },
+    onTsumogiri: function () {
+      var first = document.querySelector("#action-buttons button");
+      if (first) { first.click(); }
+    }
+  });
+}());
+</script>
 </body>
 </html>

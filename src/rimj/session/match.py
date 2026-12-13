@@ -16,16 +16,20 @@
  10. `Idle --open_replay(seed)--> Replay`：seed 不存在 → `REPLAY_NOT_FOUND`。
 """
 
-import hashlib
 import os
 import secrets
+import threading
 import time
 
 from rimj.bots import registry as bot_registry
 from rimj.bots.external import BotCrashed
 from rimj.bridge.client import BridgeUnavailable
 from rimj.contracts.errors import RimjError
+from rimj import telemetry
+from rimj.invariants.fingerprint import of_view
+from rimj.invariants.recheck import recheck_all
 from rimj.records.writer import RecordWriteFailed, RecordWriter
+from rimj.session.timers import Timers
 
 HUMAN_TIMEOUT_S = 300
 HUMAN_WARN_S = 270
@@ -36,6 +40,17 @@ RUNNING = "running"
 PAUSED = "paused"
 FINISHED = "finished"
 FAILED = "failed"
+
+
+def auto_choice(options):
+    """默认动作的唯一实现：W4 降级 / 超时自动摸切 / 脚本真人 / 压测共用。"""
+    for preferred in ("tsumo", "ron", "pass"):
+        if preferred in options:
+            return preferred
+    for option in options:
+        if option.startswith("dahai "):
+            return option
+    return options[0] if options else "pass"
 
 
 class SeatSlot:
@@ -85,6 +100,17 @@ class Match:
         self.final_scores = None
         self.settlement = None
         self._current = {"kind": "await_wall", "window_id": 0, "pending": [False, False, False, False]}
+        # design-p2 §6.5 的锁序：session_lock → timers → writer。
+        # session_lock 串行化「窗口推进 / 提交」，限流顺序固定，绝不持锁做 socket 等待。
+        self.session_lock = threading.RLock()
+        self.timers = Timers()
+        self.timer_handles = {}
+        # 真人 WS 网关（仅 `main.serve` 生产路径注入；测试可注入 human_policy）。
+        self.human_gateway = None
+        self.last_timeout_elapsed_ms = None
+        self.human_seat = config.players.index("human") if "human" in config.players else 0
+        # 每步状态指纹链（settlement.replay_chain 的来源；由桥接 `chain_step` 产出）。
+        self.replay_chain = []
 
     # ---- 启动 -----------------------------------------------------
     def start(self):
@@ -101,6 +127,9 @@ class Match:
         self.state = RUNNING
         self._current = self._next_from_ready(ready)
         self._record_meta(ready)
+        self._record_lines(ready.get("record_lines") or [])
+        telemetry.emit("bridge", "ready", seed=self.config.seed, preset=self.config.preset,
+                       schema=ready.get("schema"), players=list(self.config.players))
         return self
 
     def _next_from_ready(self, ready):
@@ -160,6 +189,10 @@ class Match:
     # ---- 主循环 --------------------------------------------------
     def advance(self):
         """推进一步：送牌山 或 处理一个窗口。返回状态标签。"""
+        with self.session_lock:
+            return self._advance_locked()
+
+    def _advance_locked(self):
         if self.state in (FINISHED, FAILED):
             return self.state
         kind = self._current["kind"]
@@ -171,6 +204,10 @@ class Match:
             self._finish()
             return FINISHED
         raise RimjError("INTERNAL_ERROR", "unknown next kind %r" % (kind,))
+
+    def run_session(self, max_steps=200000):
+        """会话主循环（真人座位在 `_decide` 内阻塞等待 WS 上行，故本循环是事件驱动的）。"""
+        return self.run_to_end(max_steps=max_steps)
 
     def run_to_end(self, max_steps=200000):
         guard = 0
@@ -186,6 +223,9 @@ class Match:
         window_id = self._current.get("window_id") or 0
         receipt = self.client.wall(window_id, self.round_index, source="seed")
         self.round_index += 1
+        # 牌山也是一次引擎提交：`events.jsonl` 与 `replay_chain` 必须逐条对应（重放按 processed 计数）。
+        self.steps += 1
+        self._record_step(receipt)
         if not self._apply_receipt(receipt):
             return self.state
         return RUNNING
@@ -240,20 +280,15 @@ class Match:
         options = self._legal_actions(seat, window_id)
         deadline = time.monotonic() + slot.timeout_s
         slot.deadline = deadline
-
-        if slot.is_human:
-            if self.human_policy is None:
-                return self._auto_choice(options)
-            try:
-                return self.human_policy.choose(seat, window_id, options, deadline)
-            except TimeoutError:
-                # 到点自动摸切/PASS，会话不中断。
-                self.timeouts += 1
-                return self._auto_choice(options)
-        bot = self.bots.get(seat)
-        if bot is None:
-            return self._auto_choice(options)
+        # ESC-002 口径：真人 300s / 机器 3s；到点自动动作，会话不中断。
+        handle = self.timers.arm_for_seat(seat, slot.is_human)
+        self.timer_handles[seat] = handle
         try:
+            if slot.is_human:
+                return self._decide_human(seat, window_id, options, deadline)
+            bot = self.bots.get(seat)
+            if bot is None:
+                return self._auto_choice(options)
             return bot.choose(options, deadline_ms=slot.timeout_s * 1000)
         except BotCrashed as error:
             # 崩溃隔离：**只**替换该机器座位，其余座位与主进程继续。
@@ -266,6 +301,26 @@ class Match:
             self.bots[seat] = bot_registry.fallback_for(kind, seat, self.config.seed)
             self.takeovers.append({"seat": seat, "kind": kind, "error": str(error)})
             return self.bots[seat].choose(options, deadline_ms=slot.timeout_s * 1000)
+        except TimeoutError:
+            # 到点自动摸切/PASS；已耗时按计时器实测记录（断线不重置、不单独计时）。
+            self.timeouts += 1
+            self.last_timeout_elapsed_ms = self.timers.elapsed_ms(handle)
+            return self._auto_choice(options)
+        finally:
+            self.timers.cancel(handle)
+            self.timer_handles.pop(seat, None)
+
+    def _decide_human(self, seat, window_id, options, deadline):
+        """真人决策：优先走 WS 网关（阻塞等上行，事件驱动）；测试/压测可注入策略。"""
+        if self.human_gateway is not None:
+            try:
+                view = self.view_for(seat)
+            except RimjError:
+                view = self.views.get(seat)
+            return self.human_gateway.wait_choice(seat, window_id, options, deadline, view=view)
+        if self.human_policy is None:
+            return self._auto_choice(options)
+        return self.human_policy.choose(seat, window_id, options, deadline)
 
     def _legal_actions(self, seat, window_id):
         response = self.client.options(seat)
@@ -277,55 +332,82 @@ class Match:
     def submit_choice(self, seat, window, token, action_text=None, choice_index=None):
         """WS 上行 `choose` 的入口：令牌 → 窗口号 → 提交（守卫顺序不变）。
 
-        返回回执 + 该座位的最新视图；`None` 表示会话已因不变量失败而终止。
+        事件驱动路径（`human_gateway` 存在）：本方法只做**投递**，不碰会话状态——
+        动作由会话线程在持 `session_lock` 时按守卫顺序提交，WS 线程绝不持锁等待。
+        返回 `{"delivered": True}` 表示已唤醒等待中的会话线程；`None` 表示会话已终止。
         """
-        self.verify_token(seat, token)
-        if window is not None and int(window) != int(self.window_id):
-            raise RimjError("STALE_WINDOW", "window %r != current %r" % (window, self.window_id))
-        choice = action_text
-        if choice is None and choice_index is not None:
-            options = self._legal_actions(seat, self.window_id)
-            if 0 <= int(choice_index) < len(options):
-                choice = options[int(choice_index)]
-        if choice is None:
-            raise RimjError("PROTOCOL_ERROR", "choose requires action or choice_index")
-        receipt = self._submit_with_guards(self.window_id, seat, choice)
-        if receipt is None:
-            return None
-        return {"status": receipt.get("status"), "view": self.view_for(seat)}
+        if self.human_gateway is not None:
+            self.verify_token(seat, token)
+            if action_text is None and choice_index is not None:
+                pending = self.human_gateway.pending_for(seat)
+                options = list(pending["options"]) if pending else []
+                if 0 <= int(choice_index) < len(options):
+                    action_text = options[int(choice_index)]
+            if not action_text:
+                raise RimjError("PROTOCOL_ERROR", "choose requires action or choice_index")
+            if not self.human_gateway.deliver(seat, window, action_text):
+                raise RimjError(
+                    "STALE_WINDOW",
+                    "no pending decision for seat %d (window=%r)" % (seat, window),
+                )
+            return {"delivered": True}
+
+        with self.session_lock:
+            self.verify_token(seat, token)
+            if window is not None and int(window) != int(self.window_id):
+                raise RimjError("STALE_WINDOW", "window %r != current %r" % (window, self.window_id))
+            choice = action_text
+            if choice is None and choice_index is not None:
+                options = self._legal_actions(seat, self.window_id)
+                if 0 <= int(choice_index) < len(options):
+                    choice = options[int(choice_index)]
+            if choice is None:
+                raise RimjError("PROTOCOL_ERROR", "choose requires action or choice_index")
+            receipt = self._submit_with_guards(self.window_id, seat, choice)
+            if receipt is None:
+                return None
+            return {"status": receipt.get("status"), "view": self.view_for(seat)}
+
 
     @staticmethod
     def _auto_choice(options):
-        for preferred in ("tsumo", "ron", "pass"):
-            if preferred in options:
-                return preferred
-        for option in options:
-            if option.startswith("dahai "):
-                return option
-        return options[0] if options else "pass"
+        return auto_choice(options)
 
-    def _submit_with_guards(self, window_id, seat, choice_text, allow_retry=True):
+    def _submit_with_guards(self, window_id, seat, choice_text, attempts=0):
+        """W4：per-提交 预算 1 次重试；重试仍被拒 → `Failed`（design §7.1 CommittingFallback）。"""
         receipt = self.client.submit(window_id, seat, choice_text=choice_text)
         self.steps += 1
+        # events.jsonl 与 replay_chain 覆盖**每一次引擎提交**（含 rejected）——
+        # 重放按 `message_processed` 计数，链必须与之一一对应。
+        self._record_step(receipt)
 
         if receipt.get("t") == "error":
             code = receipt.get("code")
-            if code == "ILLEGAL_ACTION" and allow_retry:
+            if code == "ILLEGAL_ACTION" and attempts < 1:
                 # W4：记录 → 重试一次（取 options 首个合法项）。
                 self.retries += 1
                 fallback = self._auto_choice(self._legal_actions(seat, window_id))
-                return self._submit_with_guards(window_id, seat, fallback, allow_retry=False)
+                return self._submit_with_guards(window_id, seat, fallback, attempts=attempts + 1)
+            if code == "ILLEGAL_ACTION":
+                # W4 用尽：不得继续降级/重试，终止该局。
+                self._fail("ILLEGAL_ACTION", receipt.get("detail") or "W4 exhausted")
+                return None
             raise RimjError(code or "INTERNAL_ERROR", receipt.get("detail") or "")
 
-        if receipt.get("status") == "rejected" and allow_retry:
-            # W4：引擎拒绝（IllegalChoice 等）→ 记录 → 重试一次（取 options 首个合法项）。
-            self.retries += 1
-            fallback = self._auto_choice(self._legal_actions(seat, window_id))
-            return self._submit_with_guards(window_id, seat, fallback, allow_retry=False)
+        if receipt.get("status") == "rejected":
+            if attempts < 1:
+                # W4：引擎拒绝（IllegalChoice 等）→ 记录 → 重试一次（取 options 首个合法项）。
+                self.retries += 1
+                fallback = self._auto_choice(self._legal_actions(seat, window_id))
+                return self._submit_with_guards(window_id, seat, fallback, attempts=attempts + 1)
+            # W4 已用尽（重试 1 次 + 降级 1 次均被拒）：终止该局，无第二次降级。
+            self._fail("ILLEGAL_ACTION", "W4 exhausted: rejected after retry")
+            return None
 
         if self._apply_receipt(receipt):
             return receipt
         return None
+
 
     def _apply_receipt(self, receipt):
         """守卫顺序：①status → ②invariant.failed → ③next.kind。"""
@@ -337,6 +419,8 @@ class Match:
         invariant = receipt.get("invariant")
         if invariant:
             self.invariant_seq = int(invariant.get("seq") or 0)
+            telemetry.emit("invariant", "step", seq=self.invariant_seq,
+                           failed=invariant.get("failed"), status=status)
             if invariant.get("failed"):
                 self.invariant_failures += 1
                 self._fail(
@@ -345,9 +429,11 @@ class Match:
                 )
                 return False
 
-        if status in ("accepted", "locked"):
+        # W3（D-P2-01）：`accepted` 推进 commit_seq；`locked` 只结算本窗口，
+        # **不改 commit_seq**、不重试、不降级、不写结算；`rejected` 不改变引擎状态。
+        if status == "accepted":
             self.commit_seq += 1
-        else:
+        elif status == "rejected":
             self.retries += 1
 
         # ③ next.kind
@@ -360,7 +446,27 @@ class Match:
         self.pending = self._current["pending"]
         self.window_id = self._current["window_id"]
 
-        self._record_step(receipt)
+        if self.steps % 250 == 0:
+            # F-074：每 250 步做一次可见版 I1~I5 交叉校验（只告警，不参与放行）。
+            self._run_recheck("periodic")
+        if self.writer is not None and self.steps % 50 == 0:
+            # REQ-902：每 50 步落一个恢复点（snapshot.json 原子替换）。
+            try:
+                self.snapshot_to()
+            except RimjError as error:
+                self._fail(error.code or "RECORD_WRITE_FAILED", error.detail or str(error))
+                return False
+        if self.human_gateway is not None and status in ("accepted", "locked"):
+            # 每次状态迁移后把该座位的最新视图推给真人（事件驱动的下行）。
+            try:
+                view = self.view_for(self.human_seat)
+            except RimjError:
+                view = self.views.get(self.human_seat)
+            self.human_gateway.emit(self.human_seat, {
+                "type": "view",
+                "commit_seq": self.commit_seq,
+                "data": view,
+            })
         return True
 
     def _finish(self):
@@ -382,6 +488,12 @@ class Match:
             "invariant_failures": self.invariant_failures,
             "steps": self.steps,
             "final_scores": list(self.final_scores or []),
+            # D-P2-03：独立于重放路径的篡改证据（每步一环的状态指纹链）。
+            "replay_chain": {
+                "algo": "sha256-chain",
+                "tip": (self.replay_chain[-1]["digest"] if self.replay_chain else None),
+                "steps": list(self.replay_chain),
+            },
         }
         if self.writer is not None:
             try:
@@ -391,13 +503,48 @@ class Match:
                 return
         self.settlement = settlement
 
+    def _run_recheck(self, tag):
+        """每 N 步跑一次可见版 I1~I5 交叉校验（F-074）：**只告警，不裁决、不改状态**。
+
+        只在手牌为 13/14 张（正常对局态）时执行；终局等阶段直接跳过，避免把「终局无手牌」
+        误报成 I4 违例（recheck 是可见交叉校验，不是引擎 I1~I6）。
+        """
+        try:
+            view = self.views.get(self.human_seat) or self.view_for(self.human_seat)
+            hand_count = len(view.get("hand") or [])
+            if hand_count not in (13, 14):
+                telemetry.emit("recheck", "skipped", tag=tag,
+                               reason="concealed_count=%d" % (hand_count,))
+                return None
+            obs = {
+                "scores": list(view.get("scores") or []),
+                "wall_remaining": int(view.get("wall_remaining") or 0),
+                "concealed_count": hand_count,
+                # 本座位的公开副露（`melds_public` 是「四家视角」的嵌套结构，不能直接当一组副露用）。
+                "melds_public": [
+                    list(meld.get("tiles") or []) if isinstance(meld, dict) else list(meld)
+                    for meld in (view.get("melds") or [])
+                ],
+                "discards": [tile for tile in (view.get("discards") or []) if isinstance(tile, str)],
+                "phase": "action" if hand_count == 14 else "idle",
+            }
+            report = recheck_all(obs, self.invariant_seq)
+        except Exception as error:  # 交叉校验异常只告警，绝不终止会话
+            telemetry.emit("recheck", "skipped", tag=tag, reason=repr(error))
+            return None
+        telemetry.emit("recheck", "mode=visible", tag=tag, seq=report.seq,
+                       failed=report.failed, detail=report.detail)
+        return report
+
     def _fail(self, code, detail):
         self.state = FAILED
         self.failure_code = code
         self.failure_detail = detail
+        telemetry.emit("bridge", "failed", code=code, detail=str(detail)[:200])
 
     # ---- 记录 ----------------------------------------------------
     def _record_meta(self, ready):
+        telemetry.emit("record", "meta", seed=self.config.seed, preset=self.config.preset)
         if self.writer is None:
             return
         try:
@@ -414,20 +561,68 @@ class Match:
             self._fail("RECORD_WRITE_FAILED", str(error))
 
     def _record_step(self, receipt):
-        if self.writer is None:
+        telemetry.emit("record", "step", window=self.window_id,
+                       status=receipt.get("status"), commit_seq=self.commit_seq)
+        # events.jsonl = 引擎 `RecordLine` 原文（header 在 ready、其后 received/processed 双行对）。
+        self._record_lines(receipt.get("records") or [])
+        chain = receipt.get("chain")
+        if isinstance(chain, dict) and "digest" in chain:
+            # `digest` = 链环摘要（篡改证据）；`state` = 该步状态指纹（复盘对账用）。
+            self.replay_chain.append({
+                "n": int(chain.get("n") or 0),
+                "digest": chain.get("digest"),
+                "state": receipt.get("digest"),
+            })
+
+    def _record_lines(self, lines):
+        if self.writer is None or not lines:
             return
         try:
-            self.writer.append(
-                {
-                    "kind": "step",
-                    "window_id": self.window_id,
-                    "status": receipt.get("status"),
-                    "invariant_seq": self.invariant_seq,
-                    "commit_seq": self.commit_seq,
-                }
-            )
+            for line in lines:
+                self.writer.append_line(line)
         except RecordWriteFailed as error:
             self._fail("RECORD_WRITE_FAILED", str(error))
+
+    # ---- 快照 / 恢复（REQ-902） -----------------------------------
+    def snapshot_to(self):
+        """导出引擎快照并原子落盘；返回 `(path, digest)`。"""
+        response = self.client.snapshot(self.commit_seq, self.round_index)
+        if response.get("t") != "snapshot":
+            raise RimjError(response.get("code") or "INTERNAL_ERROR",
+                            response.get("detail") or "snapshot failed")
+        payload = response.get("snapshot") or {}
+        if self.writer is None:
+            raise RimjError("RECORD_WRITE_FAILED", "no record writer for snapshot")
+        try:
+            self.writer.write_snapshot(payload)
+        except RecordWriteFailed as error:
+            raise RimjError("RECORD_WRITE_FAILED", str(error)) from error
+        return self.writer.snapshot_path(), payload.get("digest")
+
+    def restore_from(self, path, expect_digest=None):
+        """从 `snapshot.json` 恢复（REQ-902）：摘要必须命中，恢复后按快照 `next` 落位。"""
+        response = self.client.restore(path, expect_digest, seed=self.config.seed)
+        if response.get("t") != "restored":
+            raise RimjError(response.get("code") or "INTERNAL_ERROR",
+                            response.get("detail") or "restore failed")
+        digest = response.get("digest")
+        if expect_digest is not None and digest != expect_digest:
+            raise RimjError("INTERNAL_ERROR",
+                            "restored digest mismatch: %r != %r" % (digest, expect_digest))
+        self.commit_seq = int(response.get("commit_seq") or 0)
+        self.round_index = int(response.get("round_index") or 0)
+        nxt = response.get("next") or {}
+        self._current = {
+            "kind": nxt.get("kind", "finished"),
+            "window_id": int(nxt.get("window_id") or 0),
+            "pending": list(nxt.get("pending") or [False, False, False, False]),
+        }
+        self.window_id = self._current["window_id"]
+        self.pending = self._current["pending"]
+        self.state = RUNNING
+        telemetry.emit("bridge", "restored", path=str(path),
+                       digest=str(digest), commit_seq=self.commit_seq)
+        return digest
 
     # ---- 观战 / 复盘 ---------------------------------------------
     def open_replay(self, seed):
@@ -449,8 +644,10 @@ class Match:
         return response.get("view")
 
     def fingerprint(self):
-        """状态指纹（供 `Rejected` 前后不变性断言）。"""
-        view = self.view_for(0)
-        payload = repr(sorted(view.items())) if isinstance(view, dict) else repr(view)
-        self.state_fingerprint = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        """状态指纹（供 `Rejected` 前后不变性断言）。
+
+        唯一实现：复用 `rimj.invariants.fingerprint.of_view`（canonical JSON + SHA-256），
+        与 Rust `record_out::digest_of` 同算法同顺序，不再另写一套 repr 摘要。
+        """
+        self.state_fingerprint = of_view(self.view_for(0))
         return self.state_fingerprint

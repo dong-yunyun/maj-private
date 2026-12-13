@@ -78,7 +78,7 @@ function Sync-BridgeMirror {
     $mirrorBridge = Join-Path $mirror 'engine-bridge'
     if (Test-Path -LiteralPath $mirrorBridge) { Remove-Item -LiteralPath $mirrorBridge -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $mirrorBridge | Out-Null
-    foreach ($item in @('Cargo.toml', 'src', 'tests', 'examples')) {
+    foreach ($item in @('Cargo.toml', 'src', 'tests', 'examples', 'contracts')) {
         $source = Join-Path $RepoRoot "engine-bridge\$item"
         if (Test-Path -LiteralPath $source) {
             Copy-Item -LiteralPath $source -Destination $mirrorBridge -Recurse -Force

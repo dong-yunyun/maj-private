@@ -24,7 +24,7 @@ from rimj.bridge.client import BridgeClient  # noqa: E402
 from rimj.config import Config, default_bridge_bin  # noqa: E402
 from rimj.contracts.errors import RimjError  # noqa: E402
 from rimj.records.writer import RecordWriter  # noqa: E402
-from rimj.session.match import FINISHED, Match  # noqa: E402
+from rimj.session.match import FINISHED, Match, auto_choice  # noqa: E402
 
 SEED = int(os.environ.get("RIMJ_E2E_SEED", "20261214"))
 START_TOTAL = 100000
@@ -40,13 +40,7 @@ class ScriptedHuman:
         self.calls += 1
         if self.calls == 1 and options:
             raise TimeoutError("scripted human timeout (case: human-timeout)")
-        for preferred in ("tsumo", "ron", "pass"):
-            if preferred in options:
-                return preferred
-        for option in options:
-            if option.startswith("dahai "):
-                return option
-        return options[0] if options else "pass"
+        return auto_choice(options)
 
 
 def make_match(records_dir, seed=SEED):

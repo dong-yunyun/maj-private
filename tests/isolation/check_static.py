@@ -1,4 +1,4 @@
-"""职责级单源门禁：R1~R7 静态断言（F-109 / design-p2 §12.5）。
+"""职责级单源门禁：R1~R8 静态断言（F-109 / design-p2 §12.5）。
 
 独立可执行：任一违例即打印 `FAIL <RULE>` 并以退出码 1 结束（不许 WARN 通过）。
 由 `scripts/test.ps1 -Suite static` 调用，因而绑定到门禁槽 `lint`。
@@ -11,12 +11,15 @@
   R5  `recheck.py` 读取字段集合 == 6 个公开聚合量
   R6  `recheck.py` 不写状态、不做裁决（禁用串）
   R7  `src/rimj/**` 零第三方依赖 + 依赖方向（view/server 不得依赖 bridge/session）
+  R8  22 字段契约单一来源：`engine-bridge/contracts/player_view_v1.fields.json`
+      == `project.rs::PLAYER_VIEW_FIELDS` == `view_schema.VIEW_FIELDS`（跨语言对拍）
 
 符号匹配一律按**标识符边界**（`\bsym\b`），不是朴素子串：`recheck_all` 是独立标识符，
 不构成对 `check_all` 的泄漏（否则 R2 与「必须存在 recheck_all」的 R4 自相矛盾）。
 """
 
 import ast
+import json
 import os
 import re
 import sys
@@ -24,7 +27,9 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RIMJ_ROOT = os.path.join(REPO_ROOT, "src", "rimj")
 BRIDGE_SRC = os.path.join(REPO_ROOT, "engine-bridge", "src")
+BRIDGE_ROOT = os.path.join(REPO_ROOT, "engine-bridge")
 RECHECK_PY = os.path.join(RIMJ_ROOT, "invariants", "recheck.py")
+CONTRACT_JSON = os.path.join(BRIDGE_ROOT, "contracts", "player_view_v1.fields.json")
 TESTS_ROOT = os.path.join(REPO_ROOT, "tests")
 
 REQ105_SYMBOLS = {
@@ -323,6 +328,49 @@ def rule_r7():
         ok("R7", "rimj imports are stdlib-only and dependency direction holds")
 
 
+def rule_r8():
+    """R8 跨语言 22 字段契约：契约 JSON 为单一来源，Rust 常量与 Python 运行时逐字相等。
+
+    F-041 的对拍（此前只有口头承诺，本规则把它做成机器断言）。
+    """
+    problems = []
+    if not os.path.exists(CONTRACT_JSON):
+        fail("R8", "missing contract json: %s" % (CONTRACT_JSON,))
+        return
+    contract = json.loads(read_text(CONTRACT_JSON))
+    fields = list(contract.get("fields") or [])
+    if len(fields) != 22 or len(set(fields)) != 22:
+        problems.append("contract must list 22 unique fields, got %d" % (len(fields),))
+
+    project = read_text(os.path.join(BRIDGE_SRC, "project.rs"))
+    match = re.search(r"pub const PLAYER_VIEW_FIELDS: \[&str; (\d+)\] = \[(.*?)\];", project, re.S)
+    if not match:
+        problems.append("project.rs::PLAYER_VIEW_FIELDS not found")
+    else:
+        declared_len = int(match.group(1))
+        rust_fields = re.findall(r'"([^"]+)"', match.group(2))
+        if declared_len != len(fields):
+            problems.append("project.rs declares %d fields, contract has %d" % (declared_len, len(fields)))
+        if rust_fields != fields:
+            problems.append("project.rs fields != contract json (order or names differ)")
+        # 实际投影白名单用的就是同一常量（`validate_view_fields` 遍历它）。
+        if "validate_view_fields" not in project or "PLAYER_VIEW_FIELDS" not in project.split("validate_view_fields", 1)[1]:
+            problems.append("validate_view_fields does not project against PLAYER_VIEW_FIELDS")
+
+    sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
+    from rimj.contracts import view_schema
+
+    if list(view_schema.VIEW_FIELDS) != fields:
+        problems.append("view_schema.VIEW_FIELDS != contract json")
+    if getattr(view_schema, "SCHEMA_VERSION", None) != contract.get("schema_version"):
+        problems.append("view_schema.SCHEMA_VERSION != contract json schema_version")
+
+    if problems:
+        fail("R8", "; ".join(problems))
+    else:
+        ok("R8", "22-field contract: JSON == project.rs == view_schema.VIEW_FIELDS")
+
+
 def main():
     missing_paths = [p for p in (RIMJ_ROOT, BRIDGE_SRC, RECHECK_PY) if not os.path.exists(p)]
     if missing_paths:
@@ -337,11 +385,12 @@ def main():
     rule_r5()
     rule_r6()
     rule_r7()
+    rule_r8()
 
     if failures:
         print("RESULT: FAIL (%d rule(s): %s)" % (len(failures), ",".join(sorted(set(failures)))))
         return 1
-    print("RESULT: OK (R1~R7 all green)")
+    print("RESULT: OK (R1~R8 all green)")
     return 0
 
 

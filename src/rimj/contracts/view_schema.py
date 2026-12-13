@@ -1,37 +1,46 @@
-"""PlayerViewV1 契约（F-047 / design-p2 §3.8）。
+"""PlayerViewV1 契约（F-047 / design-p2 §3.8 / F-041）。
 
-`VIEW_FIELDS` 是 22 个字段名的**唯一真相**；Rust 侧 `engine-bridge/src/project.rs`
-的 `PLAYER_VIEW_FIELDS` 必须与之逐项同名同序（跨语言同源，由 T-STATIC 的 R7 之外
-另设对拍断言）。
+`VIEW_FIELDS` 的**单一来源**是
+`engine-bridge/contracts/player_view_v1.fields.json`（字段名 + 顺序）。
+Rust 侧 `engine-bridge/src/project.rs::PLAYER_VIEW_FIELDS` 在编译期 `include_str!` 同一份 JSON
+并由 `contract_tests` 逐字对拍；`tests/isolation/check_static.py` 的 `R8` 在 lint 槽再做一次
+跨语言断言（JSON == Rust 常量 == 本模块运行时 `VIEW_FIELDS`），三处不得各自维护副本。
+
+放在 `engine-bridge/contracts/` 而非 `src/rimj/contracts/` 的原因：构建走 TMP 镜像，
+镜像只复制 `engine-bridge/{Cargo.toml,src,tests,examples,contracts}`；Rust 侧若引用仓库根
+的文件会出现「仓库一份、镜像一份」的双来源。故 JSON 跟随 crate 走，Python 按仓库根定位同一份。
 """
+
+import json
+import os
 
 SCHEMA_VERSION = 1
 
-#: 22 个字段，顺序即下发顺序。
-VIEW_FIELDS = (
-    "schema_version",
-    "seat",
-    "round_wind",
-    "seat_wind",
-    "round_no",
-    "honba",
-    "kyotaku",
-    "scores",
-    "wall_remaining",
-    "hand",
-    "drawn",
-    "melds",
-    "furiten",
-    "riichi",
-    "discards",
-    "melds_public",
-    "riichi_flags",
-    "ippatsu_flags",
-    "dora_indicators",
-    "turn",
-    "phase",
-    "legal",
-)
+#: 契约 JSON（仓库根相对路径）。
+CONTRACT_JSON = os.path.normpath(os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "..",
+    "..",
+    "..",
+    "engine-bridge",
+    "contracts",
+    "player_view_v1.fields.json",
+))
+
+
+def _load_fields():
+    with open(CONTRACT_JSON, "r", encoding="utf-8") as handle:
+        payload = json.load(handle)
+    fields = tuple(payload["fields"])
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise RuntimeError("player_view contract schema_version=%r" % (payload.get("schema_version"),))
+    if len(fields) != 22 or len(set(fields)) != 22:
+        raise RuntimeError("player_view contract must list 22 unique fields")
+    return fields
+
+
+#: 22 个字段，顺序即下发顺序（从契约 JSON 读取，不再手抄）。
+VIEW_FIELDS = _load_fields()
 
 
 class ViewSchemaError(Exception):

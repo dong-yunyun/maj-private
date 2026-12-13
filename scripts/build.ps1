@@ -59,12 +59,8 @@ catch {
     Write-Log "repo_write_probe     = DENIED ($($_.Exception.Message))"
 }
 
-# 临时诊断脚本已由本文件的写权限探针取代；仓库可写时顺手移除（ESC-004 清理项）。
-$staleDiag = Join-Path $RepoRoot 'scripts\diag.ps1'
-if (Test-Path -LiteralPath $staleDiag) {
-    Remove-Item -LiteralPath $staleDiag -Force -ErrorAction SilentlyContinue
-    Write-Log "cleanup             = diag.ps1 removed=$(-not (Test-Path -LiteralPath $staleDiag))"
-}
+# 临时诊断脚本 `scripts/diag.ps1` 的清理已移交提交环节（`git rm`），
+# 构建脚本不再每次尝试删除仓库文件（F-049）。
 
 if ($Task -eq 'env') {
     Write-Log 'RESULT: OK (env only)'

@@ -118,13 +118,23 @@ def main():
             )
             log("[serve-smoke] upgrade 101 accept=%s" % (headers.get("sec-websocket-accept"),))
 
+            # F-036 契约：升级成功后服务端先下发 welcome（座位 + 令牌）。
+            welcome_frame = read_frames(sock, rest)
+            assert welcome_frame is not None, "welcome 帧缺失"
+            welcome = json.loads(welcome_frame.payload.decode("utf-8"))
+            assert welcome.get("type") == "welcome", "首帧应为 welcome: %r" % (welcome,)
+            assert welcome.get("seat") == 0, "welcome.seat=%r" % (welcome.get("seat"),)
+            assert welcome.get("seat_token"), "welcome 必须下发 seat_token"
+            log("[serve-smoke] welcome seat=%d token=%s…"
+                % (welcome["seat"], welcome["seat_token"][:8]))
+
             payload = json.dumps(
                 {"type": "choose", "window": 1, "seat_token": "bogus", "action": "dahai 1m"}
             ).encode("utf-8")
             client_frame = ws_frame.encode(ws_frame.OPCODE_TEXT, payload, mask=True)
             log("[serve-smoke] send choose(bogus) frame bytes=%d" % (len(client_frame),))
             sock.sendall(client_frame)
-            frame = read_frames(sock, rest)
+            frame = read_frames(sock)
             assert frame is not None, "ws_server 未回帧"
             assert frame.opcode == ws_frame.OPCODE_TEXT, "expected text, got %r" % (frame,)
             error = json.loads(frame.payload.decode("utf-8"))
@@ -136,8 +146,10 @@ def main():
 
         sock2, status2, headers2, rest2 = ws_connect(port, "AQIDBAUGBwgJCgsMDQ4PEC==")
         try:
+            welcome_frame = read_frames(sock2, rest2)
+            assert welcome_frame is not None, "第二个连接缺 welcome 帧"
             sock2.sendall(ws_frame.encode(ws_frame.OPCODE_BINARY, b"\x00\x01", mask=True))
-            frame = read_frames(sock2, rest2)
+            frame = read_frames(sock2)
             assert frame is not None, "二进制负载未触发关闭帧"
             assert frame.opcode == ws_frame.OPCODE_CLOSE, "expected close, got %r" % (frame,)
             code, _ = ws_frame.parse_close(frame.payload)

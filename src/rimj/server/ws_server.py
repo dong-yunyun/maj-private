@@ -154,6 +154,10 @@ class WsServer:
         receipt = self.match.submit_choice(conn.seat, window, token, action, choice_index)
         if receipt is None:
             return None
+        if receipt.get("delivered"):
+            # 事件驱动路径：动作已交给会话线程，`view` 由会话线程在提交后推送。
+            self.send_frame(conn, {"type": "ack", "window": int(window or 0)})
+            return receipt
         self.send_frame(conn, {"type": "view", "commit_seq": getattr(self.match, "commit_seq", 0),
                                "data": receipt.get("view")})
         return receipt

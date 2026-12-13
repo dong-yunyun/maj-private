@@ -82,6 +82,104 @@
     return value - 1;
   }
 
+  // ------------------------------------------------------------------
+  // WS 客户端（F-036）：真实上行。协议：
+  //   下行 welcome{seat,seat_token} / options{window,actions,view} / view{data} / error{code} / end
+  //   上行 choose{window,seat_token,action}
+  //   `schema_version` 不符（≠1）→ 客户端拒绝解析（V5）。
+  // ------------------------------------------------------------------
+  var SESSION = {
+    socket: null,
+    seat: null,
+    token: null,
+    window: 0,
+    connected: false,
+    schemaVersion: 1
+  };
+
+  function setBanner(text) {
+    var banner = document.getElementById("mode-banner");
+    if (banner) { banner.textContent = text; }
+  }
+
+  function sendChoice(action) {
+    if (!action) { return false; }
+    if (!SESSION.socket || SESSION.socket.readyState !== 1) {
+      setBanner("未连接服务端");
+      return false;
+    }
+    SESSION.socket.send(JSON.stringify({
+      type: "choose",
+      window: SESSION.window,
+      seat_token: SESSION.token,
+      action: String(action)
+    }));
+    return true;
+  }
+
+  function rejectSchema(version) {
+    setBanner("协议版本不符（schema_version=" + version + "），请刷新或升级客户端");
+    SESSION.connected = false;
+    if (SESSION.socket) { SESSION.socket.close(); }
+  }
+
+  function dispatch(message) {
+    if (!message || typeof message !== "object") { return; }
+    if (typeof message.schema_version === "number" && message.schema_version !== SESSION.schemaVersion) {
+      rejectSchema(message.schema_version);
+      return;
+    }
+    if (message.type === "welcome") {
+      SESSION.seat = message.seat;
+      SESSION.token = message.seat_token;
+      SESSION.connected = true;
+      setBanner("已连接 · 座位 " + message.seat);
+      return;
+    }
+    if (message.type === "options") {
+      SESSION.window = message.window;
+      if (message.view && global.RimjBoard) { global.RimjBoard.renderView(message.view); }
+      buildActions({ legal_actions: message.actions || [] }, sendChoice);
+      setBanner("轮到你了 · 窗口 " + message.window);
+      return;
+    }
+    if (message.type === "view") {
+      if (message.data && global.RimjBoard) { global.RimjBoard.renderView(message.data); }
+      return;
+    }
+    if (message.type === "hint") {
+      setBanner("剩余 " + Math.round((message.remaining_ms || 0) / 1000) + " 秒");
+      return;
+    }
+    if (message.type === "error") {
+      setBanner("错误 " + (message.code || "UNKNOWN"));
+      return;
+    }
+    if (message.type === "end") {
+      setBanner("对局结束 · " + (message.state || ""));
+      var bar = document.getElementById("action-buttons");
+      if (bar) { while (bar.firstChild) { bar.removeChild(bar.firstChild); } }
+      return;
+    }
+  }
+
+  function connect(url) {
+    var target = url || ("ws://" + (global.location && global.location.host ? global.location.host : "127.0.0.1:8765") + "/");
+    var socket = new WebSocket(target);
+    SESSION.socket = socket;
+    socket.onmessage = function (event) {
+      var message;
+      try { message = JSON.parse(event.data); } catch (error) { return; }
+      dispatch(message);
+    };
+    socket.onclose = function () {
+      SESSION.connected = false;
+      setBanner("连接已断开（断线重连沿用原计时）");
+    };
+    socket.onerror = function () { setBanner("连接异常"); };
+    return socket;
+  }
+
   /** 快捷键：1~9 选牌、r 立直、Enter 确认、Space 摸切/跳过。 */
   function handleKey(event, context) {
     if (!event || !event.key) { return false; }
@@ -118,6 +216,9 @@
     buildActions: buildActions,
     handleKey: handleKey,
     bindKeys: bindKeys,
-    needsConfirm: needsConfirm
+    needsConfirm: needsConfirm,
+    connect: connect,
+    sendChoice: sendChoice,
+    session: SESSION
   };
 }(window));

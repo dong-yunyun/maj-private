@@ -6,21 +6,103 @@
 use std::io::{self, BufRead, BufWriter, Write};
 
 use riichi_mahjong::core::{GameMode, Seat};
+use riichi_mahjong::engine::{Engine, GameMessage, NextStep};
+use riichi_mahjong::record::{
+    decode_jsonl, encode_line, GameEvent, GameRecord, MessageId, RecordLine as EngineLine,
+};
 use riichi_mahjong::rules::{GameConfig, GameLength};
 use riichi_bridge::driver::{Driver, SubmitOutcome};
 use riichi_bridge::protocol::{self, Request};
+use riichi_bridge::snapshot;
 use riichi_bridge::wallgen;
 use serde_json::{json, Value};
+
+/// 记录簿：引擎 `RecordLine`（header + 双行对）与 `replay_chain` 的唯一产出点。
+///
+/// `events.jsonl` 的行由 `encode_line` 原样产出（Python 只追加、不改写）；
+/// `replay_chain` 用 `record_out::append_processed` + `chain_step` 推进（两者因此有真实调用点）。
+struct RecordBook {
+    record: Option<GameRecord>,
+    message_id: u64,
+    prev_chain: Option<String>,
+}
+
+impl RecordBook {
+    fn new() -> Self {
+        Self { record: None, message_id: 0, prev_chain: None }
+    }
+
+    /// 开新局：产出 JSONL 首行（`RecordLine::Header`）。
+    fn reset(&mut self, config: &GameConfig) -> Result<String, riichi_mahjong::record::RecordError> {
+        let record = GameRecord::new(config.clone());
+        let header = EngineLine::Header { config: config.clone() };
+        self.record = Some(record);
+        self.message_id = 0;
+        self.prev_chain = None;
+        encode_line(&header)
+    }
+
+    /// 追加一步：返回（两条 JSONL 行, replay_chain 环节）。
+    fn append(
+        &mut self,
+        message: GameMessage,
+        outcome: &SubmitOutcome,
+    ) -> Result<(Vec<String>, Value), riichi_mahjong::record::RecordError> {
+        let Some(record) = self.record.as_mut() else {
+            return Ok((Vec::new(), Value::Null));
+        };
+        self.message_id += 1;
+        let message_id = MessageId::new(self.message_id);
+        let received_event = GameEvent::MessageReceived { message_id, message };
+        let processed_event = GameEvent::MessageProcessed {
+            message_id,
+            status: outcome.submit_status(),
+            changes: outcome.changes().to_vec(),
+            next: outcome.next().clone(),
+        };
+        record.events.push(received_event.clone());
+        record.events.push(processed_event.clone());
+        let received_line = encode_line(&EngineLine::Event(received_event))?;
+        let processed_line = encode_line(&EngineLine::Event(processed_event.clone()))?;
+        // replay_chain：每步一环（`record_out` 的两个原语唯一实现）。
+        let payload = serde_json::to_value(&processed_event).unwrap_or(Value::Null);
+        let line = riichi_bridge::record_out::append_processed(self.message_id as u32, payload);
+        let entry = riichi_bridge::record_out::chain_step(self.prev_chain.as_deref(), &line);
+        self.prev_chain = Some(entry.digest.clone());
+        Ok((vec![received_line, processed_line], serde_json::to_value(entry).unwrap_or(Value::Null)))
+    }
+}
+
+fn next_json(next: &NextStep) -> Value {
+    match next {
+        NextStep::AwaitWall { window_id } => json!({
+            "kind": "await_wall",
+            "window_id": window_id.raw(),
+            "pending": [false, false, false, false],
+        }),
+        NextStep::Choose { window_id, pending } => json!({
+            "kind": "choose",
+            "window_id": window_id.raw(),
+            "pending": pending.as_slice(),
+        }),
+        NextStep::Finished => json!({
+            "kind": "finished",
+            "window_id": 0,
+            "pending": [false, false, false, false],
+        }),
+    }
+}
 
 struct Bridge {
     driver: Option<Driver>,
     seed: u64,
     invariant_seq: u32,
+    book: RecordBook,
 }
 
 impl Bridge {
     fn new() -> Self {
-        Self { driver: None, seed: 0, invariant_seq: 0 }
+        Self { driver: None, seed: 0, invariant_seq: 0, book: RecordBook::new() }
     }
 
     fn handle(&mut self, line: &str) -> Value {
@@ -44,6 +126,13 @@ impl Bridge {
                     GameMode::FourPlayer
                 };
                 let config = GameConfig::majsoul(game_mode, GameLength::Hanchan);
+                let header_line = match self.book.reset(&config) {
+                    Ok(line) => line,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"RECORD_WRITE_FAILED",
+                            "detail":format!("record header: {error}"),"fatal":true});
+                    }
+                };
                 match Driver::new(config) {
                     Ok(driver) => {
                         self.driver = Some(driver);
@@ -56,6 +145,8 @@ impl Bridge {
                             "preset": preset,
                             "seats": game_mode.player_count(),
                             "players": players,
+                            // events.jsonl 首行：引擎 RecordLine::Header 的 JSONL 原文。
+                            "record_lines": [header_line],
                         })
                     }
                     Err(error) => json!({
@@ -76,12 +167,21 @@ impl Bridge {
                 };
                 match wall {
                     Ok(wall) => {
-                        let outcome = driver.submit_wall(
-                            riichi_mahjong::engine::WindowId::new(u64::from(window_id)),
+                        let message = GameMessage::Wall {
+                            window_id: riichi_mahjong::engine::WindowId::new(u64::from(window_id)),
                             wall,
-                        );
+                        };
+                        let outcome = driver.submit(message.clone());
                         self.invariant_seq = driver.invariant_seq();
-                        describe_outcome(id, outcome)
+                        let digest = snapshot::digest(driver.state());
+                        let (records, chain) = match self.book.append(message, &outcome) {
+                            Ok(pair) => pair,
+                            Err(error) => {
+                                return json!({"t":"error","id":id,"code":"RECORD_WRITE_FAILED",
+                                    "detail":format!("record append: {error}"),"fatal":true});
+                            }
+                        };
+                        with_record(id, outcome, digest, records, chain)
                     }
                     Err(error) => json!({
                         "t": "error", "id": id, "code": error.code(),
@@ -153,13 +253,22 @@ impl Bridge {
                         riichi_mahjong::engine::Choice::Response(responses[index].clone())
                     }
                 };
-                let outcome = driver.submit(riichi_mahjong::engine::GameMessage::Choose {
+                let message = riichi_mahjong::engine::GameMessage::Choose {
                     window_id: riichi_mahjong::engine::WindowId::new(u64::from(window_id)),
                     seat: choice_seat,
                     choice,
-                });
+                };
+                let outcome = driver.submit(message.clone());
                 self.invariant_seq = driver.invariant_seq();
-                describe_outcome(id, outcome)
+                let digest = snapshot::digest(driver.state());
+                let (records, chain) = match self.book.append(message, &outcome) {
+                    Ok(pair) => pair,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"RECORD_WRITE_FAILED",
+                            "detail":format!("record append: {error}"),"fatal":true});
+                    }
+                };
+                with_record(id, outcome, digest, records, chain)
             }
             Request::View { id, seat, .. } => {
                 let Some(driver) = self.driver.as_ref() else {
@@ -220,6 +329,134 @@ impl Bridge {
                     "choices": choices, "responses": responses,
                 })
             }
+            Request::Snapshot { id, commit_seq, round_index } => {
+                let Some(driver) = self.driver.as_ref() else {
+                    return json!({"t":"error","id":id,"code":"INTERNAL_ERROR","detail":"no engine","fatal":true});
+                };
+                let snap = snapshot::capture(driver.state(), commit_seq, round_index);
+                json!({"t":"snapshot","id":id,"snapshot":snap})
+            }
+            Request::Restore { id, path, seed, expect_digest } => {
+                let text = match std::fs::read_to_string(&path) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"INTERNAL_ERROR",
+                            "detail":format!("read {path}: {error}"),"fatal":false});
+                    }
+                };
+                let snap: snapshot::Snapshot = match serde_json::from_str(&text) {
+                    Ok(snap) => snap,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"INTERNAL_ERROR",
+                            "detail":format!("parse snapshot: {error}"),"fatal":false});
+                    }
+                };
+                let state = match snapshot::restore(&snap, expect_digest.as_deref()) {
+                    Ok(state) => state,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"INTERNAL_ERROR",
+                            "detail":format!("snapshot rejected: {error:?}"),"fatal":false});
+                    }
+                };
+                let restored_digest = snapshot::digest(&state);
+                match Driver::from_state(state) {
+                    Ok(driver) => {
+                        let next = driver.next();
+                        self.driver = Some(driver);
+                        // 恢复后的校验计数从 0 重新累计（`seq` 由引擎迁移次数决定，不跨进程继承）；
+                        // `seed` 必须随恢复带入，否则下一局牌山会与崩溃前不同。
+                        self.invariant_seq = 0;
+                        self.seed = seed;
+                        self.book = RecordBook::new();
+                        json!({
+                            "t": "restored", "id": id,
+                            "digest": restored_digest,
+                            "commit_seq": snap.commit_seq,
+                            "round_index": snap.round_index,
+                            "next": next_json(&next),
+                        })
+                    }
+                    Err(error) => json!({"t":"error","id":id,"code":"INTERNAL_ERROR",
+                        "detail":format!("from_state: {error:?}"),"fatal":true}),
+                }
+            }
+            Request::Fingerprint { id } => {
+                let Some(driver) = self.driver.as_ref() else {
+                    return json!({"t":"error","id":id,"code":"INTERNAL_ERROR","detail":"no engine","fatal":true});
+                };
+                json!({
+                    "t": "fingerprint", "id": id,
+                    "digest": snapshot::digest(driver.state()),
+                    "invariant_seq": self.invariant_seq,
+                })
+            }
+            Request::Replay { id, path, step } => {
+                let text = match std::fs::read_to_string(&path) {
+                    Ok(text) => text,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"REPLAY_MISMATCH",
+                            "detail":format!("read {path}: {error}"),"fatal":false});
+                    }
+                };
+                let record = match decode_jsonl(&text) {
+                    Ok(record) => record,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"REPLAY_MISMATCH",
+                            "detail":format!("decode record: {error}"),"fatal":false});
+                    }
+                };
+                let mut engine = match Engine::new(record.config.clone()) {
+                    Ok(engine) => engine,
+                    Err(error) => {
+                        return json!({"t":"error","id":id,"code":"INTERNAL_ERROR",
+                            "detail":format!("replay engine: {error:?}"),"fatal":true});
+                    }
+                };
+                let mut pending: Option<GameMessage> = None;
+                let mut processed = 0u32;
+                let mut prev_chain: Option<String> = None;
+                let mut result: Option<(String, String)> = None;
+                for event in &record.events {
+                    match event {
+                        GameEvent::MessageReceived { message, .. } => pending = Some(message.clone()),
+                        GameEvent::MessageProcessed { message_id, status, changes, next } => {
+                            let Some(message) = pending.take() else {
+                                return json!({"t":"error","id":id,"code":"REPLAY_MISMATCH",
+                                    "detail":"processed line without received line","fatal":false});
+                            };
+                            let actual = engine.submit(message);
+                            if &actual.status != status
+                                || actual.changes.as_slice() != changes.as_slice()
+                                || &actual.next != next
+                            {
+                                return json!({"t":"error","id":id,"code":"REPLAY_MISMATCH",
+                                    "detail":format!("replay diverged at message {}", processed + 1),
+                                    "fatal":false});
+                            }
+                            processed += 1;
+                            // 与落盘时同一套链原语（`append_processed` + `chain_step`）。
+                            let payload = serde_json::to_value(event).unwrap_or(Value::Null);
+                            let line = riichi_bridge::record_out::append_processed(
+                                message_id.raw() as u32, payload);
+                            let entry = riichi_bridge::record_out::chain_step(prev_chain.as_deref(), &line);
+                            prev_chain = Some(entry.digest.clone());
+                            if processed == step {
+                                result = Some((snapshot::digest(engine.state()), entry.digest));
+                                break;
+                            }
+                        }
+                    }
+                }
+                match result {
+                    Some((state_digest, chain_digest)) => json!({
+                        "t": "replay", "id": id, "step": step,
+                        "processed": processed, "digest": state_digest,
+                        "chain_digest": chain_digest,
+                    }),
+                    None => json!({"t":"error","id":id,"code":"REPLAY_MISMATCH",
+                        "detail":format!("step {step} exceeds processed {processed}"),"fatal":false}),
+                }
+            }
             Request::Ping { id } => json!({
                 "t": "pong", "id": id,
                 "invariant_seq": self.invariant_seq,
@@ -242,23 +479,7 @@ fn describe_outcome(id: u32, outcome: SubmitOutcome) -> Value {
         }
     };
     // 回执必须带 next{kind,window_id,pending}：会话层每次提交后据此**重算** pending，绝不缓存。
-    let next = match outcome.next() {
-        riichi_mahjong::engine::NextStep::AwaitWall { window_id } => json!({
-            "kind": "await_wall",
-            "window_id": window_id.raw(),
-            "pending": [false, false, false, false],
-        }),
-        riichi_mahjong::engine::NextStep::Choose { window_id, pending } => json!({
-            "kind": "choose",
-            "window_id": window_id.raw(),
-            "pending": pending.as_slice(),
-        }),
-        riichi_mahjong::engine::NextStep::Finished => json!({
-            "kind": "finished",
-            "window_id": 0,
-            "pending": [false, false, false, false],
-        }),
-    };
+    let next = next_json(outcome.next());
     json!({
         "t": "step",
         "id": id,
@@ -267,6 +488,23 @@ fn describe_outcome(id: u32, outcome: SubmitOutcome) -> Value {
         "invariant": invariant,
         "next": next,
     })
+}
+
+/// 在 step 回执上追加 `digest`（状态指纹）、`records`（引擎 RecordLine 原文）与 `chain`（replay_chain 环节）。
+fn with_record(
+    id: u32,
+    outcome: SubmitOutcome,
+    digest: String,
+    records: Vec<String>,
+    chain: Value,
+) -> Value {
+    let mut response = describe_outcome(id, outcome);
+    if let Value::Object(map) = &mut response {
+        map.insert("digest".to_string(), Value::String(digest));
+        map.insert("records".to_string(), json!(records));
+        map.insert("chain".to_string(), chain);
+    }
+    response
 }
 
 fn main() {

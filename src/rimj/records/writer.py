@@ -14,6 +14,7 @@ import os
 EVENTS_NAME = "events.jsonl"
 META_NAME = "meta.json"
 SETTLEMENT_NAME = "settlement.json"
+SNAPSHOT_NAME = "snapshot.json"
 
 
 class RecordWriteFailed(Exception):
@@ -49,6 +50,17 @@ class RecordWriter:
         except OSError as error:
             raise RecordWriteFailed("append events.jsonl: %r" % (error,)) from error
 
+    def append_line(self, line):
+        """原样追加一行引擎 `RecordLine` JSONL（桥接已编码，含换行；**不改写格式**）。"""
+        try:
+            if self._events is None:
+                raise OSError("events.jsonl is not open")
+            text = line if line.endswith("\n") else line + "\n"
+            self._events.write(text)
+            self._events.flush()
+        except OSError as error:
+            raise RecordWriteFailed("append events.jsonl: %r" % (error,)) from error
+
     def _write_atomic(self, name, payload):
         target = os.path.join(self.directory, name)
         temporary = target + ".tmp"
@@ -68,6 +80,12 @@ class RecordWriter:
     def write_settlement(self, payload):
         self._write_atomic(SETTLEMENT_NAME, payload)
 
+    def write_snapshot(self, payload):
+        self._write_atomic(SNAPSHOT_NAME, payload)
+
+    def snapshot_path(self):
+        return os.path.join(self.directory, SNAPSHOT_NAME)
+
     def close(self):
         if self._events is not None:
             try:
@@ -84,4 +102,5 @@ class RecordWriter:
             "events": os.path.join(self.directory, EVENTS_NAME),
             "meta": os.path.join(self.directory, META_NAME),
             "settlement": os.path.join(self.directory, SETTLEMENT_NAME),
+            "snapshot": os.path.join(self.directory, SNAPSHOT_NAME),
         }

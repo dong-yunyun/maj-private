@@ -47,6 +47,30 @@ pub enum Request {
         id: u32,
         seat: u8,
     },
+    /// IF-B08：导出引擎快照（响应携带 `snapshot{commit_seq,round_index,digest,state}`）。
+    Snapshot {
+        id: u32,
+        commit_seq: u32,
+        round_index: u16,
+    },
+    /// IF-B09：从快照文件恢复（单行 ≤4096，故用 `path` 而非内联 `state`）。
+    Restore {
+        id: u32,
+        path: String,
+        seed: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        expect_digest: Option<String>,
+    },
+    /// IF-B10：当前状态指纹（hex64）。
+    Fingerprint {
+        id: u32,
+    },
+    /// IF-B11：从 `events.jsonl`（引擎 `RecordLine`）重放到第 `step` 步并返回该步指纹。
+    Replay {
+        id: u32,
+        path: String,
+        step: u32,
+    },
     Ping {
         id: u32,
     },
@@ -63,6 +87,10 @@ impl Request {
             | Self::Submit { id, .. }
             | Self::View { id, .. }
             | Self::Options { id, .. }
+            | Self::Snapshot { id, .. }
+            | Self::Restore { id, .. }
+            | Self::Fingerprint { id }
+            | Self::Replay { id, .. }
             | Self::Ping { id }
             | Self::Bye { id } => *id,
         }

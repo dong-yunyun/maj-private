@@ -20,7 +20,7 @@ from rimj.bridge.client import BridgeClient  # noqa: E402
 from rimj.config import Config, default_bridge_bin  # noqa: E402
 from rimj.contracts.errors import RimjError  # noqa: E402
 from rimj.server.ws_server import WsServer  # noqa: E402
-from rimj.session.match import FINISHED, Match  # noqa: E402
+from rimj.session.match import FINISHED, Match, auto_choice  # noqa: E402
 
 PASSED = []
 
@@ -32,13 +32,7 @@ def ok(name, detail=""):
 
 class ScriptedHuman:
     def choose(self, seat, window_id, options, deadline):
-        for preferred in ("tsumo", "ron", "pass"):
-            if preferred in options:
-                return preferred
-        for option in options:
-            if option.startswith("dahai "):
-                return option
-        return options[0] if options else "pass"
+        return auto_choice(options)
 
 
 # --------------------------------------------------------------------------

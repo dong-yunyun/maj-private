@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -157,7 +158,14 @@ def check_http(check_data):
         handle.write(json.dumps({"n": 0, "digest": "00" * 32}) + "\n")
         handle.write(json.dumps({"n": 1, "digest": "11" * 32}) + "\n")
     with open(os.path.join(seed_dir, "settlement.json"), "w", encoding="utf-8") as handle:
-        json.dump({"seed": 20261214, "steps": 1065, "final_scores": [25000] * 4}, handle)
+        json.dump({
+            "seed": 20261214, "steps": 1065, "final_scores": [25000] * 4,
+            # F-037：链存在但无 verifier / 无真实记录 → 必须如实标 absent，不得硬编码 True。
+            "replay_chain": {
+                "algo": "sha256-chain", "tip": "00" * 32,
+                "steps": [{"n": 1, "digest": "00" * 32}],
+            },
+        }, handle)
 
     config = Config(
         port=0,
@@ -196,6 +204,24 @@ def check_http(check_data):
         status, payload = _http_post(base, "/replay/list")
         assert status == 405, "POST status=%r" % (status,)
         ok("http-5-post-405", "status=405 code=%s" % (payload.get("code"),))
+
+        # F-045：路径穿越面。`..`、URL 编码、绝对路径一律 404（不得读盘）。
+        for bad in ("/replay/..", "/replay/%2e%2e%2f", "/replay//etc/passwd",
+                    "/replay/20261214%2f..%2f.."):
+            status, payload = _http_get(base, bad)
+            assert status == 404, "traversal %r -> status=%r" % (bad, status)
+            assert payload.get("code") == "REPLAY_NOT_FOUND", "traversal %r -> %r" % (bad, payload)
+        ok("http-6-replay-traversal", ".. / url-encoded / absolute -> 404 REPLAY_NOT_FOUND")
+
+        # F-037：`?step=n` 的 chain_ok 必须反映真实对账；本 fixture 无 verifier → 如实 absent。
+        status, payload = _http_get(base, "/replay/20261214?step=1")
+        assert status == 200, "replay?step=1 status=%r" % (status,)
+        assert payload.get("chain_ok") is False, "chain_ok 不得硬编码 True: %r" % (payload,)
+        assert payload.get("chain_state") == "absent", "chain_state=%r" % (payload.get("chain_state"),)
+        status, payload = _http_get(base, "/replay/20261214?step=9")
+        assert status == 422 and payload.get("code") == "REPLAY_MISMATCH", "过界 step -> %r/%r" % (
+            status, payload)
+        ok("http-7-replay-chain", "chain_ok=False/absent 且越界 step -> 422 REPLAY_MISMATCH")
     finally:
         server.shutdown()
         thread.join(timeout=5)
@@ -279,6 +305,8 @@ def check_godmode_rejection():
 # D. 定时器
 # --------------------------------------------------------------------------
 def check_timers():
+    """F-052：`elapsed_ms` 必须真的递增（回归 `_total_ms` 恒 0 的缺陷），
+    并证明 `cancel`（作废）与「按已耗时扣减」（ESC-002 重连口径）是两个不同方法。"""
     from rimj.session.timers import Timers
 
     now = [0.0]
@@ -287,15 +315,192 @@ def check_timers():
     bot = timers.arm_for_seat(1, is_human=False)
     assert timers.remaining_ms(human) == 300_000, "human timeout=%r" % (timers.remaining_ms(human),)
     assert timers.remaining_ms(bot) == 3_000, "bot timeout=%r" % (timers.remaining_ms(bot),)
+    assert timers.elapsed_ms(human) == 0, "刚 arm 时 elapsed_ms 必须为 0"
 
+    # 机器 3s：到点弹出后 elapsed 仍可读（跨 due 不丢已耗时）。
     now[0] = 4.0
     fired = timers.due()
     assert [handle.seat for handle in fired] == [1], "only the bot seat should be due: %r" % (fired,)
+    assert timers.elapsed_ms(bot) == 4_000, "due 后 elapsed_ms=%r" % (timers.elapsed_ms(bot),)
+    assert timers.remaining_ms(bot) == 0, "到期后 remaining 必须归 0"
 
-    now[0] = 100.0
-    elapsed = timers.cancel(human)
-    assert timers.remaining_ms(human) == 0, "cancelled timer must have no remaining time"
-    ok("timers-1-300s-3s", "human=300000ms bot=3000ms bot_fired_at=4s cancelled_after=%dms" % (elapsed,))
+    # F-052 核心：经过真实时间（注入时钟）→ elapsed_ms > 0 且 remaining 相应减少。
+    now[0] = 120.0
+    elapsed = timers.elapsed_ms(human)
+    assert elapsed == 120_000 and elapsed > 0, "elapsed_ms 必须 > 0（回归 _total_ms 恒 0）: %r" % (elapsed,)
+    assert timers.remaining_ms(human) == 180_000, "remaining 必须按已耗时扣减: %r" % (
+        timers.remaining_ms(human),)
+
+    # ESC-002：断线不单独计时、按已耗时扣减不重置（只读剩余，不 reset）。
+    assert timers.reconnect_remaining_ms(human) == 180_000, "重连口径不得重置 deadline"
+    now[0] = 130.0
+    assert timers.reconnect_remaining_ms(human) == 170_000, "重连剩余必须按已耗时扣减"
+    assert timers.elapsed_ms(human) == 130_000, "elapsed=%r" % (timers.elapsed_ms(human),)
+
+    # cancel = 作废（remaining 归 0），但**不抹掉**已耗时；与「扣减」语义分离。
+    handle_id = timers.cancel(human)
+    assert handle_id == human.id, "cancel must return the handle id"
+    assert timers.remaining_ms(human) == 0, "cancel 后 remaining 必须为 0"
+    assert timers.reconnect_remaining_ms(human) == 0, "cancel 后重连剩余也必须为 0"
+    assert timers.elapsed_ms(human) == 130_000, "cancel 不得抹掉已耗时: %r" % (
+        timers.elapsed_ms(human),)
+    ok("timers-1-300s-3s",
+       "human=300000ms bot=3000ms bot_fired_at=4s elapsed_after_cancel=130000ms")
+    ok("timers-2-elapsed-debit",
+       "elapsed=120000ms>0, remaining=180000ms, reconnect 180000->170000ms, cancel!=debit")
+    # 证据行写 stderr：stdout 过长时插件只保留尾部，server-checks 位于中段会被截掉，
+    # 而 stderr 段完整保留（F-052 要求给出断言真值）。
+    print("[timers-evidence] elapsed_ms=120000 (>0) remaining_ms=180000 "
+          "reconnect=180000->170000 cancel_elapsed_ms=130000 cancel_remaining_ms=0 "
+          "bot_due_elapsed_ms=4000",
+          file=sys.stderr)
+
+
+
+
+def check_human_gateway():
+    """F-036/F-038：网关「下发 options → 阻塞等上行 → 270s 提示 / 300s 超时」。"""
+    from rimj.session.human import HUMAN_TIMEOUT_S, HumanGateway
+
+    now = [0.0]
+    sent = []
+    gateway = HumanGateway(clock=lambda: now[0])
+    gateway.bind(0, sent.append)
+    result = {}
+
+    def session():
+        try:
+            result["action"] = gateway.wait_choice(
+                0, 7, ["dahai 1m", "pass"], now[0] + HUMAN_TIMEOUT_S, view={"hand": ["1m"]})
+        except TimeoutError:
+            result["timeout"] = True
+
+    worker = threading.Thread(target=session, daemon=True)
+    worker.start()
+    for _ in range(200):
+        if any(item.get("type") == "options" for item in sent):
+            break
+        time.sleep(0.01)
+    options = [item for item in sent if item.get("type") == "options"][0]
+    assert options["window"] == 7 and options["actions"] == ["dahai 1m", "pass"], "options=%r" % (options,)
+    assert options["view"] == {"hand": ["1m"]}, "options 必须带上 view（首帧可渲染）"
+
+    # 270s：下发 hint（只提示，不改变 300s 计时口径）。
+    now[0] = 270.0
+    for _ in range(100):
+        if any(item.get("type") == "hint" for item in sent):
+            break
+        time.sleep(0.01)
+    assert any(item.get("type") == "hint" for item in sent), "270s 未下发 hint 帧"
+
+    # 非法窗口投递必须失败（STALE_WINDOW 的来源）。
+    assert gateway.deliver(0, 6, "pass") is False, "mismatched window must be rejected"
+    # 正确窗口投递 → 会话线程拿到动作。
+    assert gateway.deliver(0, 7, "pass") is True
+    worker.join(timeout=2)
+    assert result.get("action") == "pass", "gateway action=%r" % (result,)
+    ok("gateway-1-wait-deliver", "options+hint delivered, action=pass (270s hint @ window 7)")
+
+    # 300s 超时：无上行 → TimeoutError（会话走自动动作）。
+    now = [0.0]
+    sent.clear()
+    gateway = HumanGateway(clock=lambda: now[0])
+    gateway.bind(0, sent.append)
+    result = {}
+    worker = threading.Thread(target=session, daemon=True)
+    worker.start()
+    for _ in range(200):
+        if any(item.get("type") == "options" for item in sent):
+            break
+        time.sleep(0.01)
+    now[0] = float(HUMAN_TIMEOUT_S + 1)
+    worker.join(timeout=3)
+    assert result.get("timeout") is True, "300s 到点必须抛 TimeoutError: %r" % (result,)
+    ok("gateway-2-timeout", "300s -> TimeoutError（自动摸切由 Match._decide 处理）")
+
+
+def _fake_match(config):
+    from rimj.session.match import Match
+
+    class FakeBridge:
+        def __init__(self):
+            self.receipts = []
+            self.submitted = []
+
+        def submit(self, window_id, seat, choice_text=None, **kwargs):
+            self.submitted.append(choice_text)
+            if self.receipts:
+                return self.receipts.pop(0)
+            return {"t": "step", "status": "accepted", "invariant": {"seq": 0, "failed": None},
+                    "next": {"kind": "choose", "window_id": window_id, "pending": [True, False, False, False]}}
+
+        def options(self, seat):
+            return {"choices": [{"text": "dahai 1m"}]}
+
+        def view(self, seat):
+            return {"t": "view", "view": {"hand": ["1m"]}}
+
+    return Match(config, client=FakeBridge(), bots={})
+
+
+def check_w3_w4_guards():
+    """F-042：`Locked` 不改 commit_seq（W3）；W4 用尽必须 Failed（不得继续降级）。"""
+    from rimj.config import Config
+
+    config = Config(port=0, seed=1, preset="majsoul",
+                    players=["human", "random", "random", "random"],
+                    records_dir=".", bridge_bin="unused")
+    match = _fake_match(config)
+    match.state = "running"
+
+    match._apply_receipt({
+        "status": "accepted", "invariant": {"seq": 1, "failed": None},
+        "next": {"kind": "choose", "window_id": 2, "pending": [False, False, True, False]},
+    })
+    assert match.commit_seq == 1 and match.invariant_seq == 1
+    # W3：locked 只结算窗口，不推进 commit_seq（invariant.seq 仍 +1，D-P2-02）。
+    match._apply_receipt({
+        "status": "locked", "invariant": {"seq": 2, "failed": None},
+        "next": {"kind": "await_wall", "window_id": 3, "pending": [False, False, False, False]},
+    })
+    assert match.commit_seq == 1, "locked 不得推进 commit_seq（W3）: %r" % (match.commit_seq,)
+    assert match.invariant_seq == 2, "locked 仍要计入 invariant.seq（D-P2-02）: %r" % (match.invariant_seq,)
+    ok("session-1-w3-locked", "commit_seq=1 invariant_seq=2（locked 不推 commit_seq）")
+
+    # W4：rejected → 重试一次 → 仍 rejected → Failed。
+    match.client.receipts = [
+        {"t": "step", "status": "rejected", "invariant": None, "next": {}},
+        {"t": "step", "status": "rejected", "invariant": None, "next": {}},
+    ]
+    receipt = match._submit_with_guards(3, 0, "dahai 1m")
+    assert receipt is None, "W4 用尽必须返回 None: %r" % (receipt,)
+    assert match.state == "failed", "W4 用尽必须转 Failed: %r" % (match.state,)
+    assert match.failure_code == "ILLEGAL_ACTION", "failure_code=%r" % (match.failure_code,)
+    assert match.client.submitted == ["dahai 1m", "dahai 1m"], "只允许重试 1 次: %r" % (match.client.submitted,)
+    ok("session-2-w4-exhausted", "rejected x2 -> Failed(ILLEGAL_ACTION)，仅重试 1 次")
+
+
+def check_telemetry():
+    """F-044：四个阶段标记 + `/healthz` 字段装配单源。"""
+    from rimj import telemetry
+
+    assert telemetry.STAGE_TAGS == ("bridge", "invariant", "recheck", "record"), telemetry.STAGE_TAGS
+    payload = telemetry.healthz_payload(_Provider(), type("Cfg", (), {"preset": "majsoul", "seed": 20261214})())
+    assert payload["invariant_seq"] == 1077 and payload["commit_seq"] == 1077, payload
+    assert payload["telemetry"]["stages"] == ["bridge", "invariant", "recheck", "record"], payload
+    ok("telemetry-1-healthz", "stages=bridge/invariant/recheck/record, healthz 单源装配")
+
+
+def check_replay_seed_whitelist():
+    """F-045：`/replay/<seed>` 只接受纯数字；`..`/绝对路径/URL 编码一律 404。"""
+    from rimj.server.router import SEED_PATTERN, load_replay
+
+    for bad in ("..", "../", "..%2f..", "%2e%2e%2f", "C:/Windows", "/etc/passwd",
+                "20261214/../..", "2026 1214", "0x10", "20261214\n"):
+        assert not SEED_PATTERN.match(bad), "bad seed accepted: %r" % (bad,)
+        assert load_replay(".", bad) is None, "load_replay must reject %r" % (bad,)
+    assert SEED_PATTERN.match("20261214") and SEED_PATTERN.match("1")
+    ok("replay-1-seed-whitelist", "rejects .., absolute path, url-encoded traversal")
 
 
 def check_server_frame_unmasked():
@@ -346,6 +551,10 @@ def main():
     check_spectator()
     check_godmode_rejection()
     check_timers()
+    check_human_gateway()
+    check_w3_w4_guards()
+    check_telemetry()
+    check_replay_seed_whitelist()
 
     print("[server-checks] %d checks passed" % (len(PASSED),))
     print("[server-checks] RESULT: PASS")

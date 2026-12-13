@@ -156,5 +156,27 @@ class BridgeClient:
     def options(self, seat):
         return self.request({"t": "options", "seat": int(seat)})
 
+    def snapshot(self, commit_seq=0, round_index=0):
+        """IF-B08：导出引擎快照（响应 `snapshot{commit_seq,round_index,digest,state}`）。"""
+        return self.request(
+            {"t": "snapshot", "commit_seq": int(commit_seq), "round_index": int(round_index)},
+            timeout_ms=20000,
+        )
+
+    def restore(self, path, expect_digest=None, seed=0):
+        """IF-B09：从 `snapshot.json` 恢复（单行 ≤4096，故传路径而非内联 state）。"""
+        message = {"t": "restore", "path": str(path), "seed": int(seed)}
+        if expect_digest is not None:
+            message["expect_digest"] = str(expect_digest)
+        return self.request(message, timeout_ms=20000)
+
+    def fingerprint(self):
+        """IF-B10：当前状态指纹（hex64）。"""
+        return self.request({"t": "fingerprint"})
+
+    def replay(self, path, step):
+        """IF-B11：从 `events.jsonl`（引擎 RecordLine）重放到第 `step` 步并返回该步指纹。"""
+        return self.request({"t": "replay", "path": str(path), "step": int(step)}, timeout_ms=30000)
+
     def ping(self):
         return self.request({"t": "ping"})

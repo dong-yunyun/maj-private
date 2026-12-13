@@ -46,6 +46,13 @@ if ($Suite -in @('static', 'all')) {
             '-X', 'utf8', '-B', $checker
         )
         if ($code -ne 0) { $failed += 1 }
+
+        # F-043：design-p2 §9 的隔离断言（V1~V5 / U1~U6，13 个文件逐条真断言）。
+        $isolation = Join-Path $RepoRoot 'tests\isolation\run_isolation.py'
+        $code = Invoke-Step -Label 'isolation-v1-v5-u1-u6' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', $isolation
+        )
+        if ($code -ne 0) { $failed += 1 }
     }
 }
 
@@ -112,6 +119,18 @@ if ($Suite -in @('functional', 'all')) {
         $env:RIMJ_RECORDS_DIR = $recordsRoot
         $code = Invoke-Step -Label 'serve-smoke' -Command 'python' -Arguments @(
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\serve_smoke.py')
+        )
+        if ($code -ne 0) { $failed += 1 }
+
+        # F-036：真实 socket 的真人端到端（收 welcome/options → 发 choose → 打到 end）。
+        $code = Invoke-Step -Label 'ws-e2e' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\integration\ws_e2e.py')
+        )
+        if ($code -ne 0) { $failed += 1 }
+
+        # F-037：快照恢复（杀进程 → restore → 续打终局）+ 复盘三跳转点对账。
+        $code = Invoke-Step -Label 'snapshot-replay' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\integration\snapshot_replay_case.py')
         )
         if ($code -ne 0) { $failed += 1 }
     }

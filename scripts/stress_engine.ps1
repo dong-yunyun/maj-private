@@ -5,11 +5,11 @@
     跑 `examples/wanju_stress`（release），解析单局均值、P50/P95 与 I1~I6 逐项 µs，
     并原样打印，供 Q-006「单局均值是否 <2ms」判断。
 .PARAMETER Games
-    局数（默认 200；设计目标 10000，批次 1 先用小样本确认链路）。
+    局数（默认 10000，与澄清件 Q-006「引擎层万局 0 失败」一致；小样本仅作排查用）。
 #>
 [CmdletBinding()]
 param(
-    [int]$Games = 200
+    [int]$Games = 10000
 )
 
 $ErrorActionPreference = 'Stop'

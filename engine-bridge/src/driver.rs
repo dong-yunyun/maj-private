@@ -7,8 +7,8 @@
 
 use riichi_mahjong::core::{Action, Response, Seat, Wall};
 use riichi_mahjong::engine::{
-    Choice, ChoiceOptions, Engine, GameMessage, GameState, NextStep, RejectReason, SubmitStatus,
-    WindowId,
+    Choice, ChoiceOptions, Engine, GameChange, GameMessage, GameState, NextStep, RejectReason,
+    StepResult, SubmitStatus, WindowId,
 };
 use riichi_mahjong::rules::{GameConfig, RulesError};
 
@@ -19,11 +19,11 @@ use crate::invariants::{check_step, InvariantReport, SeqCounter};
 #[derive(Debug)]
 pub enum SubmitOutcome {
     /// 引擎接受；`invariant` 已全量校验并推进 `seq`。
-    Accepted { invariant: InvariantReport, next: NextStep },
+    Accepted { invariant: InvariantReport, next: NextStep, changes: Vec<GameChange> },
     /// 窗口被其他座位的选择结算关闭；同样全量校验并推进 `seq`（D-P2-01）。
-    Locked { invariant: InvariantReport, next: NextStep },
+    Locked { invariant: InvariantReport, next: NextStep, changes: Vec<GameChange> },
     /// 引擎拒绝；**不产 `invariant{}`、不推 `seq`**（D-P2-09）。
-    Rejected { reason: RejectReason, next: NextStep },
+    Rejected { reason: RejectReason, next: NextStep, changes: Vec<GameChange> },
 }
 
 impl SubmitOutcome {
@@ -32,6 +32,23 @@ impl SubmitOutcome {
             Self::Accepted { .. } => "accepted",
             Self::Locked { .. } => "locked",
             Self::Rejected { .. } => "rejected",
+        }
+    }
+
+    /// `events.jsonl`（引擎 `RecordLine`）的 `message_processed.status` 用到的原值。
+    pub fn submit_status(&self) -> SubmitStatus {
+        match self {
+            Self::Accepted { .. } => SubmitStatus::Accepted,
+            Self::Locked { .. } => SubmitStatus::Locked,
+            Self::Rejected { reason, .. } => SubmitStatus::Rejected(*reason),
+        }
+    }
+
+    pub fn changes(&self) -> &[GameChange] {
+        match self {
+            Self::Accepted { changes, .. }
+            | Self::Locked { changes, .. }
+            | Self::Rejected { changes, .. } => changes,
         }
     }
 
@@ -114,21 +131,22 @@ impl Driver {
     pub fn submit(&mut self, message: GameMessage) -> SubmitOutcome {
         let result = self.engine.submit(message);
         let next = result.next.clone();
+        let changes = result.changes;
         match result.status {
             SubmitStatus::Accepted => {
                 let invariant = check_step(self.engine.state(), &mut self.seq);
                 self.reports.push(invariant.clone());
-                SubmitOutcome::Accepted { invariant, next }
+                SubmitOutcome::Accepted { invariant, next, changes }
             }
             SubmitStatus::Locked => {
                 // D-P2-01：`Locked` 也全量校验并推进 `seq`。
                 let invariant = check_step(self.engine.state(), &mut self.seq);
                 self.reports.push(invariant.clone());
-                SubmitOutcome::Locked { invariant, next }
+                SubmitOutcome::Locked { invariant, next, changes }
             }
             SubmitStatus::Rejected(reason) => {
                 // D-P2-09：`rejected` 不校验、不推 `seq`。
-                SubmitOutcome::Rejected { reason, next }
+                SubmitOutcome::Rejected { reason, next, changes }
             }
         }
     }

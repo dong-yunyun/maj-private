@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "fields": [
+    "schema_version",
+    "seat",
+    "round_wind",
+    "seat_wind",
+    "round_no",
+    "honba",
+    "kyotaku",
+    "scores",
+    "wall_remaining",
+    "hand",
+    "drawn",
+    "melds",
+    "furiten",
+    "riichi",
+    "discards",
+    "melds_public",
+    "riichi_flags",
+    "ippatsu_flags",
+    "dora_indicators",
+    "turn",
+    "phase",
+    "legal"
+  ]
+}

@@ -35,13 +35,16 @@ class Timers:
     def __init__(self, clock=None):
         self._heap = []
         self._handles = {}
+        self._armed_at = {}
         self._next_id = 1
         self._clock = clock or time.monotonic
 
     def arm(self, seat, delay_ms, kind="timeout"):
-        handle = TimerHandle(self._next_id, seat, kind, self._clock() + delay_ms / 1000.0)
+        now = self._clock()
+        handle = TimerHandle(self._next_id, seat, kind, now + delay_ms / 1000.0)
         self._next_id += 1
         self._handles[handle.id] = handle
+        self._armed_at[handle.id] = now
         heapq.heappush(self._heap, (handle.deadline, handle.id))
         return handle
 
@@ -50,16 +53,29 @@ class Timers:
         return self.arm(seat, delay, kind)
 
     def cancel(self, handle):
-        """删除定时器并返回已耗时 ms（重连时按此扣减，不重置）。"""
+        """作废定时器（只作废，**不承担**「已耗时」语义；用 `elapsed_ms` 取已耗时）。"""
         if handle is None:
             return 0
         handle.cancelled = True
-        elapsed = max(0.0, self._clock() - (handle.deadline - self._total_ms(handle) / 1000.0))
         self._handles.pop(handle.id, None)
-        return int(elapsed * 1000)
+        return handle.id
 
-    def _total_ms(self, handle):
-        return 0
+    def elapsed_ms(self, handle):
+        """自 arm 起的已耗时 ms（跨「作废」仍可读；断线重连按此扣减，不重置）。"""
+        if handle is None:
+            return 0
+        armed = self._armed_at.get(handle.id)
+        if armed is None:
+            return 0
+        return max(0, int((self._clock() - armed) * 1000))
+
+    def reconnect_remaining_ms(self, handle):
+        """断线重连口径（ESC-002）：沿用原 deadline，按已耗时扣减、**不重置**。
+
+        与 `cancel()` 是两个不同操作：本方法只读「还剩多少」，`cancel()` 是「计时作废」；
+        两者不得混用（`cancel()` 之后 `remaining_ms` 归 0，但 `elapsed_ms` 仍可读）。
+        """
+        return self.remaining_ms(handle)
 
     def remaining_ms(self, handle):
         if handle is None or handle.cancelled:
