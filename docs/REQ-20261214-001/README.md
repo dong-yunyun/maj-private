@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261214-001
 - 类型：normal
-- 阶段：clarifying（需求澄清）
+- 阶段：clarification_review（澄清评审）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261214-001/`
 - 版本化副本（本目录）：`docs/REQ-20261214-001/`，随代码提交，历史即版本
@@ -15,6 +15,7 @@
 | `qa.md` | 澄清问答记录 |
 | `clarification.md` | 澄清件（范围/验收/约束） |
 | `feasibility.md` | 可行性评估 |
+| `reviews/clarification_review-r1.md` | 评审记录 |
 
 ## 版本说明
 
