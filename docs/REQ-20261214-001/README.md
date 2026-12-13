@@ -24,6 +24,7 @@
 | `reviews/clarification_review-r2.md` | 评审记录 |
 | `reviews/clarification_review-r3.md` | 评审记录 |
 | `reviews/code_review-r1.md` | 评审记录 |
+| `reviews/code_review-r2.md` | 评审记录 |
 | `reviews/design_p1_review-r1.md` | 评审记录 |
 | `reviews/design_p1_review-r2.md` | 评审记录 |
 | `reviews/design_p1_review-r3.md` | 评审记录 |
