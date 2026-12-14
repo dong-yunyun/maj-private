@@ -97,6 +97,18 @@
       if (first) { first.click(); }
     }
   });
+  /* 观战条 / 时间轴 / 提示开关的点击处理在 RimjSpectator.bind() 里注册（REQ-605/701/704）：
+     模式切换发上行 mode 帧，复盘时间轴发上行 replay_seek 帧。 */
+  if (window.RimjSpectator) {
+    RimjSpectator.bind({
+      onMode: function (mode, extra) {
+        RimjActions.sendMode(mode, extra || null);
+      },
+      onSeek: function (step) {
+        RimjActions.replaySeek(window.__RIMJ_REPLAY_SEED || 0, step);
+      }
+    });
+  }
 }());
 </script>
 </body>

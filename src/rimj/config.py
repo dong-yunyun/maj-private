@@ -11,7 +11,7 @@ DEFAULT_SEED = 20261214
 DEFAULT_PRESET = "majsoul"
 DEFAULT_PLAYERS = "human,random,random,random"
 VALID_PRESETS = ("majsoul",)
-VALID_BOT_KINDS = ("human", "random", "heuristic")
+VALID_BOT_KINDS = ("human", "random", "heuristic", "external")
 
 
 class ConfigError(Exception):

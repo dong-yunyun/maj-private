@@ -11,6 +11,7 @@ import json
 
 from rimj.contracts.errors import RimjError
 from rimj.server import ws_frame
+from rimj.view import spectator
 
 #: 超员拒绝（第 5 个玩家连接且无观战位）。
 CODE_ROOM_FULL = "ROOM_FULL"
@@ -125,6 +126,8 @@ class WsServer:
                 return self._on_choose(conn, frame)
             if kind == "reconnect":
                 return self._on_reconnect(conn, frame)
+            if kind == "mode":
+                return self._on_mode(conn, frame)
             # 未知 type 忽略而不崩溃。
             return None
         except RimjError as error:
@@ -169,3 +172,31 @@ class WsServer:
         self.send_frame(conn, {"type": "view", "commit_seq": getattr(self.match, "commit_seq", 0),
                                "data": result.get("view")})
         return result
+
+    def _on_mode(self, conn, frame):
+        """上行 `mode`（IF-W10）→ 下行 `mode{type,mode,follow_seat,banner}`（IF-W09）。"""
+        mode = frame.get("mode")
+        if mode not in ("follow", "god", "replay"):
+            raise RimjError("PROTOCOL_ERROR", "unknown mode %r" % (mode,))
+        if mode == "follow":
+            follow_seat = frame.get("follow_seat")
+            if not isinstance(follow_seat, int):
+                follow_seat = conn.seat if conn.seat is not None else 0
+            payload = spectator.follow({}, follow_seat)
+        elif mode == "god":
+            if frame.get("confirm") is not True:
+                raise RimjError("PROTOCOL_ERROR", "god mode requires confirm=true")
+            payload = spectator.god({})
+            if conn.seat is not None and not conn.spectator:
+                # REQ-702：开启上帝视角即永久让座（不可逆，无解锁入口）。
+                self.match.lock_godmode(conn.seat, session_id="ws-mode")
+        else:
+            payload = spectator.replay({})
+        reply = {
+            "type": "mode",
+            "mode": payload["mode"],
+            "follow_seat": payload.get("follow_seat"),
+            "banner": payload["banner"],
+        }
+        self.send_frame(conn, reply)
+        return reply

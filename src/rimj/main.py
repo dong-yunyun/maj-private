@@ -13,6 +13,7 @@ import os
 import sys
 import threading
 
+from rimj.bots import registry as bot_registry
 from rimj.bots.random_bot import RandomBot
 from rimj.bridge.client import BridgeClient, BridgeUnavailable
 from rimj.config import ConfigError, parse_argv, validate
@@ -38,8 +39,16 @@ def build_match(config, human_policy=None, writer=None, human_gateway=None):
     client = BridgeClient([config.bridge_bin])
     bots = {}
     for seat, kind in enumerate(config.players):
-        if kind == "random":
-            bots[seat] = RandomBot(config.seed + seat)
+        if kind in ("random", "heuristic"):
+            # 单一注册表（F-069）：random / heuristic 都经 registry.make 构造。
+            bots[seat] = bot_registry.make(kind, seat, config.seed)
+        elif kind == "external":
+            # 外部决策方 argv 由环境注入（本机无默认命令时保持未注册，按自动兜底）。
+            argv = os.environ.get("RIMJ_EXTERNAL_ARGV", "").split()
+            if argv:
+                bot = bot_registry.make(kind, seat, config.seed, external_argv=argv)
+                bot.spawn()
+                bots[seat] = bot
     policy = human_policy
     if policy is None and human_gateway is None:
         policy = ScriptedHuman()  # 兜底：仅测试/压测无网关时使用
@@ -151,6 +160,18 @@ def make_upgrade_handler(match, sessions):
 # --------------------------------------------------------------------------
 # 服务
 # --------------------------------------------------------------------------
+class ReplayVerdict(tuple):
+    """`(ok, actual, expected)` 三元组 + `.view`（第 n 步 22 字段视图，REQ-703）。
+
+    保持 3 元解包兼容既有调用方，同时把 IF-B11 的第 n 步视图带给 HTTP 响应体（IF-H05）。
+    """
+
+    def __new__(cls, ok, actual, expected, view=None):
+        verdict = super().__new__(cls, (ok, actual, expected))
+        verdict.view = view
+        return verdict
+
+
 def make_replay_verifier(config):
     """构造 `/replay/<seed>?step=n` 的真实对账函数（F-037 / REQ-703）。
 
@@ -190,14 +211,16 @@ def make_replay_verifier(config):
         finally:
             client.close()
         if response.get("t") != "replay":
-            return False, None, expected
+            return ReplayVerdict(False, None, expected)
         actual = response.get("digest")
         state_ok = actual == expected
         # 链环摘要也要对得上（防篡改第二证据源；旧记录无该字段时只比状态指纹）。
         chain_ok = True
         if entry.get("digest") and response.get("chain_digest"):
             chain_ok = response.get("chain_digest") == entry.get("digest")
-        return (state_ok and chain_ok), actual, expected
+        # IF-B11 第 n 步视图（22 字段）随重放结果返回，供 IF-H05 透出。
+        view = response.get("view")
+        return ReplayVerdict(bool(state_ok and chain_ok), actual, expected, view=view)
 
     return verify
 

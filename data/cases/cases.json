@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "seed": 20261214,
+  "preset": "majsoul",
+  "mode": "four_player",
+  "players": ["human", "random", "random", "random"],
+  "fixed_wall": "fixed_wall.txt",
+  "cases": [
+    {
+      "id": "fixed_wall_legal_set",
+      "kind": "legal_actions",
+      "expect": {
+        "wall_status": "accepted",
+        "next": {"kind": "choose", "window_id": 2, "pending": [true, false, false, false]},
+        "seat": 0,
+        "actions": [
+          "dahai 1m", "dahai 1m", "dahai 1m", "dahai 1m",
+          "dahai 5m", "dahai 5m", "dahai 5m", "dahai 5m",
+          "dahai 9m", "dahai 9m", "dahai 9m", "dahai 9m",
+          "dahai 4p", "dahai 5p",
+          "ankan 1m", "ankan 5m", "ankan 9m"
+        ],
+        "responses": []
+      }
+    },
+    {
+      "id": "illegal_action_unmappable",
+      "kind": "illegal_action",
+      "action": "dahai 9z",
+      "expect": {
+        "code": "ILLEGAL_ACTION",
+        "reason": "unmappable",
+        "fatal": false
+      }
+    }
+  ]
+}

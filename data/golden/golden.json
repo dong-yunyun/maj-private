@@ -1,0 +1,136 @@
+{
+  "cases": [
+    {
+      "fu": 40,
+      "han": 5,
+      "id": "b01_ron_hatsu",
+      "source": "mahjong-2.3.0",
+      "total": 8000,
+      "yaku": [
+        "Riichi",
+        "Yakuhai (hatsu)",
+        "Sanshoku Doujun",
+        "Aka Dora"
+      ]
+    },
+    {
+      "fu": 40,
+      "han": 4,
+      "id": "b01_ron_2p",
+      "source": "mahjong-2.3.0",
+      "total": 8000,
+      "yaku": [
+        "Riichi",
+        "Sanshoku Doujun",
+        "Aka Dora"
+      ]
+    },
+    {
+      "fu": 30,
+      "han": 6,
+      "id": "b01_tsumo_hatsu",
+      "source": "mahjong-2.3.0",
+      "total": 12000,
+      "yaku": [
+        "Menzen Tsumo",
+        "Riichi",
+        "Yakuhai (hatsu)",
+        "Sanshoku Doujun",
+        "Aka Dora"
+      ]
+    },
+    {
+      "fu": 30,
+      "han": 5,
+      "id": "b01_tsumo_2p",
+      "source": "mahjong-2.3.0",
+      "total": 8000,
+      "yaku": [
+        "Menzen Tsumo",
+        "Riichi",
+        "Sanshoku Doujun",
+        "Aka Dora"
+      ]
+    },
+    {
+      "fu": 30,
+      "han": 3,
+      "id": "pinfu",
+      "source": "mahjong-2.3.0",
+      "total": 3900,
+      "yaku": [
+        "Riichi",
+        "Pinfu",
+        "Tanyao"
+      ]
+    },
+    {
+      "fu": 30,
+      "han": 3,
+      "id": "tanyao",
+      "source": "mahjong-2.3.0",
+      "total": 3900,
+      "yaku": [
+        "Riichi",
+        "Pinfu",
+        "Tanyao"
+      ]
+    },
+    {
+      "fu": 25,
+      "han": 3,
+      "id": "chiitoitsu",
+      "source": "mahjong-2.3.0",
+      "total": 3200,
+      "yaku": [
+        "Riichi",
+        "Chiitoitsu"
+      ]
+    },
+    {
+      "fu": 0,
+      "han": 26,
+      "id": "kokushi",
+      "source": "mahjong-2.3.0",
+      "total": 64000,
+      "yaku": [
+        "Kokushi Musou Juusanmen Matchi"
+      ]
+    },
+    {
+      "fu": 60,
+      "han": 13,
+      "id": "daisangen",
+      "source": "mahjong-2.3.0",
+      "total": 32000,
+      "yaku": [
+        "Daisangen"
+      ]
+    },
+    {
+      "fu": 50,
+      "han": 5,
+      "id": "honitsu",
+      "source": "mahjong-2.3.0",
+      "total": 8000,
+      "yaku": [
+        "Riichi",
+        "Yakuhai (chun)",
+        "Honitsu"
+      ]
+    },
+    {
+      "fu": 30,
+      "han": 2,
+      "id": "open_pon_yakuhai",
+      "source": "mahjong-2.3.0",
+      "total": 2000,
+      "yaku": [
+        "Yakuhai (haku)",
+        "Dora"
+      ]
+    }
+  ],
+  "schema_version": 1,
+  "source": "mahjong 2.3.0 (verify/vendor)"
+}

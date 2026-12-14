@@ -133,8 +133,16 @@ class Match:
         return self
 
     def _next_from_ready(self, ready):
-        # 开局必然是 AwaitWall（引擎新建即申请牌山）。
-        return {"kind": "await_wall", "window_id": 0, "pending": [False, False, False, False]}
+        # 开局必然是 AwaitWall（引擎新建即申请牌山）；窗口号由引擎 `ready.next` 给出
+        # （引擎首窗口 = WindowId(1)，不得在会话层硬编码 0）。
+        nxt = ready.get("next")
+        if isinstance(nxt, dict) and nxt.get("kind"):
+            return {
+                "kind": nxt.get("kind"),
+                "window_id": int(nxt.get("window_id") or 0),
+                "pending": list(nxt.get("pending") or [False, False, False, False]),
+            }
+        return {"kind": "await_wall", "window_id": 1, "pending": [False, False, False, False]}
 
     # ---- 令牌 / 座位 ----------------------------------------------
     def token_for(self, seat):
@@ -157,9 +165,9 @@ class Match:
         slot.godmode = True
         slot.connected = False
         if self.writer is not None:
-            self.writer.append(
+            # REQ-903：上帝视角留痕落 godmode.jsonl，**不得**混入 events.jsonl（RecordLine 事件流）。
+            self.writer.append_godmode(
                 {
-                    "kind": "godmode",
                     "seat": seat,
                     "session_id": session_id,
                     "commit_seq": self.commit_seq,
@@ -289,7 +297,7 @@ class Match:
             bot = self.bots.get(seat)
             if bot is None:
                 return self._auto_choice(options)
-            return bot.choose(options, deadline_ms=slot.timeout_s * 1000)
+            return self._decide_bot(bot, options, slot, handle)
         except BotCrashed as error:
             # 崩溃隔离：**只**替换该机器座位，其余座位与主进程继续。
             # 真人座位种类不在 TAKEOVER_ALLOWED 内，走到这里会原样抛出（不代打）。
@@ -309,6 +317,32 @@ class Match:
         finally:
             self.timers.cancel(handle)
             self.timer_handles.pop(seat, None)
+
+    def _decide_bot(self, bot, options, slot, handle):
+        """机器座位 3s 超时由会话层强制兜底（REQ-205）：限时等待决策方，到点自动摸切/PASS。"""
+        box = {}
+
+        def run():
+            try:
+                box["choice"] = bot.choose(options, deadline_ms=int(slot.timeout_s * 1000))
+            except BaseException as exc:  # 含 BotCrashed：回主线程按既有分支（接管）处理
+                box["error"] = exc
+
+        worker = threading.Thread(target=run, name="bot-decide-%d" % slot.seat, daemon=True)
+        worker.start()
+        deadline = time.monotonic() + slot.timeout_s
+        while worker.is_alive():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            worker.join(min(remaining, 0.05))
+        if worker.is_alive():
+            # 到点：Timers.due() 弹出到期定时器（唯一调用点），再由 TimeoutError 分支兜底。
+            self.timers.due()
+            raise TimeoutError("seat %d bot exceeded %ss" % (slot.seat, slot.timeout_s))
+        if "error" in box:
+            raise box["error"]
+        return box.get("choice")
 
     def _decide_human(self, seat, window_id, options, deadline):
         """真人决策：优先走 WS 网关（阻塞等上行，事件驱动）；测试/压测可注入策略。"""
@@ -471,11 +505,11 @@ class Match:
 
     def _finish(self):
         self.state = FINISHED
-        # 终局点数取自 Finished 阶段的视图（引擎 `GameResult.points`）。
+        # 终局点数取自 Finished 阶段的视图 `scores` 字段（22 字段契约内，不新增字段）。
         try:
             response = self.client.view(0)
             if response.get("t") == "view":
-                self.final_scores = (response.get("view") or {}).get("final_scores")
+                self.final_scores = (response.get("view") or {}).get("scores")
         except Exception:
             self.final_scores = None
         settlement = {

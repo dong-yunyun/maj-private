@@ -15,6 +15,7 @@ EVENTS_NAME = "events.jsonl"
 META_NAME = "meta.json"
 SETTLEMENT_NAME = "settlement.json"
 SNAPSHOT_NAME = "snapshot.json"
+GODMODE_NAME = "godmode.jsonl"
 
 
 class RecordWriteFailed(Exception):
@@ -61,6 +62,16 @@ class RecordWriter:
         except OSError as error:
             raise RecordWriteFailed("append events.jsonl: %r" % (error,)) from error
 
+    def append_godmode(self, entry):
+        """上帝视角留痕（REQ-903）：独立 `godmode.jsonl`，不进 events.jsonl 事件流。"""
+        target = os.path.join(self.directory, GODMODE_NAME)
+        try:
+            with open(target, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
+                handle.flush()
+        except OSError as error:
+            raise RecordWriteFailed("append godmode.jsonl: %r" % (error,)) from error
+
     def _write_atomic(self, name, payload):
         target = os.path.join(self.directory, name)
         temporary = target + ".tmp"
@@ -103,4 +114,5 @@ class RecordWriter:
             "meta": os.path.join(self.directory, META_NAME),
             "settlement": os.path.join(self.directory, SETTLEMENT_NAME),
             "snapshot": os.path.join(self.directory, SNAPSHOT_NAME),
+            "godmode": os.path.join(self.directory, GODMODE_NAME),
         }

@@ -97,12 +97,14 @@ struct Bridge {
     driver: Option<Driver>,
     seed: u64,
     invariant_seq: u32,
+    /// 已提交并改变引擎状态的步数（`accepted` 次数，不含 `locked`）。
+    commit_seq: u32,
     book: RecordBook,
 }
 
 impl Bridge {
     fn new() -> Self {
-        Self { driver: None, seed: 0, invariant_seq: 0, book: RecordBook::new() }
+        Self { driver: None, seed: 0, invariant_seq: 0, commit_seq: 0, book: RecordBook::new() }
     }
 
     fn handle(&mut self, line: &str) -> Value {
@@ -135,8 +137,12 @@ impl Bridge {
                 };
                 match Driver::new(config) {
                     Ok(driver) => {
+                        // 开局 `next` 由引擎分配（首个 AwaitWall 的窗口号 = 1）；会话层不再硬编码。
+                        let next = driver.next();
                         self.driver = Some(driver);
                         self.seed = seed;
+                        self.invariant_seq = 0;
+                        self.commit_seq = 0;
                         json!({
                             "t": "ready",
                             "id": id,
@@ -145,6 +151,7 @@ impl Bridge {
                             "preset": preset,
                             "seats": game_mode.player_count(),
                             "players": players,
+                            "next": next_json(&next),
                             // events.jsonl 首行：引擎 RecordLine::Header 的 JSONL 原文。
                             "record_lines": [header_line],
                         })
@@ -173,6 +180,9 @@ impl Bridge {
                         };
                         let outcome = driver.submit(message.clone());
                         self.invariant_seq = driver.invariant_seq();
+                        if matches!(&outcome, SubmitOutcome::Accepted { .. }) {
+                            self.commit_seq += 1;
+                        }
                         let digest = snapshot::digest(driver.state());
                         let (records, chain) = match self.book.append(message, &outcome) {
                             Ok(pair) => pair,
@@ -260,6 +270,9 @@ impl Bridge {
                 };
                 let outcome = driver.submit(message.clone());
                 self.invariant_seq = driver.invariant_seq();
+                if matches!(&outcome, SubmitOutcome::Accepted { .. }) {
+                    self.commit_seq += 1;
+                }
                 let digest = snapshot::digest(driver.state());
                 let (records, chain) = match self.book.append(message, &outcome) {
                     Ok(pair) => pair,
@@ -364,8 +377,9 @@ impl Bridge {
                         let next = driver.next();
                         self.driver = Some(driver);
                         // 恢复后的校验计数从 0 重新累计（`seq` 由引擎迁移次数决定，不跨进程继承）；
-                        // `seed` 必须随恢复带入，否则下一局牌山会与崩溃前不同。
+                        // `commit_seq` 延续快照中的已提交步数；`seed` 必须随恢复带入。
                         self.invariant_seq = 0;
+                        self.commit_seq = snap.commit_seq;
                         self.seed = seed;
                         self.book = RecordBook::new();
                         json!({
@@ -448,11 +462,23 @@ impl Bridge {
                     }
                 }
                 match result {
-                    Some((state_digest, chain_digest)) => json!({
-                        "t": "replay", "id": id, "step": step,
-                        "processed": processed, "digest": state_digest,
-                        "chain_digest": chain_digest,
-                    }),
+                    Some((state_digest, chain_digest)) => {
+                        // IF-B11：第 n 步视图（22 字段，默认座位 0 / 东家）。
+                        let mode = record.config.mode;
+                        let view_seat = Seat::from_index_in(0, mode).unwrap_or(Seat::EAST);
+                        match riichi_bridge::project::player_view(engine.state(), view_seat) {
+                            Ok(view) => json!({
+                                "t": "replay", "id": id, "step": step,
+                                "processed": processed, "digest": state_digest,
+                                "chain_digest": chain_digest,
+                                "view": view,
+                            }),
+                            Err(error) => json!({
+                                "t": "error", "id": id, "code": error.code(),
+                                "detail": error.detail(), "fatal": error.fatal(),
+                            }),
+                        }
+                    }
                     None => json!({"t":"error","id":id,"code":"REPLAY_MISMATCH",
                         "detail":format!("step {step} exceeds processed {processed}"),"fatal":false}),
                 }
@@ -460,7 +486,7 @@ impl Bridge {
             Request::Ping { id } => json!({
                 "t": "pong", "id": id,
                 "invariant_seq": self.invariant_seq,
-                "commit_seq": self.invariant_seq,
+                "commit_seq": self.commit_seq,
             }),
             Request::Bye { id } => json!({"t": "bye", "id": id}),
         }

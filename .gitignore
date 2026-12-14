@@ -9,9 +9,10 @@
 .build/
 .tmp/
 
-# 运行时记录与金标（当前落 TMP，仓库可写后也仍属运行时产物）
+# 运行时记录（当前落 TMP；仓库可写后也仍属运行时产物，不入库）
+# 注意：data/golden/ 与 data/cases/ 是 REQ-801/802/804 的交付资产（golden、抽样、一致性用例），
+# 必须入库，不在此忽略。
 data/records/
-data/golden/
 
 # Python 字节码
 __pycache__/

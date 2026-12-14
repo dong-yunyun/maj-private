@@ -251,6 +251,7 @@ def make_handler(config, status_provider=None, web_root=None, replay_verifier=No
                         "n": step,
                         "N": len(chain_steps),
                         "event": event,
+                        "view": getattr(verification, "view", None),
                         "chain_ok": True,
                         "expected_digest": expected,
                         "actual_digest": actual,
@@ -264,19 +265,28 @@ def make_handler(config, status_provider=None, web_root=None, replay_verifier=No
     return Handler
 
 
-class RimjHttpServer:
-    """`ThreadingHTTPServer` 包装：端口占用显式转 `PortInUse`。
+class _ExclusiveHTTPServer(ThreadingHTTPServer):
+    """禁止端口复用：Windows 上 `HTTPServer.allow_reuse_address=1`（SO_REUSEADDR）会让
+    第二个服务端成功绑定同一端口，必须关闭；同时 `daemon_threads = True` 保证 WS 线程
+    不阻塞进程退出。"""
 
-    `daemon_threads = True` 是刻意的：WS 升级后的帧循环会长时间阻塞在 socket 读上，
-    非 daemon 线程会让进程在 `shutdown()` 后仍无法退出。
-    """
+    daemon_threads = True
+    allow_reuse_address = False
+    allow_reuse_port = False
+
+
+class RimjHttpServer:
+    """`ThreadingHTTPServer` 包装：端口占用显式转 `PortInUse`（REQ-401）。"""
 
     daemon_threads = True
 
     def __init__(self, config, status_provider=None, web_root=None, replay_verifier=None):
         handler = make_handler(config, status_provider=status_provider, web_root=web_root,
                                replay_verifier=replay_verifier)
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", config.port), handler)
+        try:
+            self._httpd = _ExclusiveHTTPServer(("127.0.0.1", config.port), handler)
+        except OSError as error:
+            raise PortInUse(config.port) from error
         self._httpd.daemon_threads = True
         self.port = self._httpd.server_address[1]
         # `serving` 由 `serve_forever` 独占置位（直接用它起线程的调用方也自动一致）。

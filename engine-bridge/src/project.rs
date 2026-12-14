@@ -174,7 +174,9 @@ fn view_from_observation(observation: &SeatObservation) -> Value {
             view.insert("turn".into(), json!(Value::Null));
             view.insert("phase".into(), json!("finished"));
             view.insert("legal".into(), json!([]));
-            view.insert("final_scores".into(), json!(result.points.as_slice()));
+            // 终局视图仍严格为 22 字段：最终点数复用既有 `scores` 字段
+            // （`observation.points` 在 Finished 阶段即 `GameResult.points`）。
+            let _ = result;
         }
     }
     Value::Object(view)
@@ -276,13 +278,8 @@ pub fn validate_view_fields(view: &Value) -> Result<(), BridgeError> {
     let object = view.as_object().ok_or_else(|| BridgeError::InternalError {
         detail: "view is not a JSON object".to_string(),
     })?;
-    // Finished 视图额外携带 final_scores，供复盘页显示终局点数。
-    let allowed_extra = if object.contains_key("final_scores") && !object.contains_key("final_scores_checked") {
-        1
-    } else {
-        0
-    };
-    if object.len() != PLAYER_VIEW_FIELDS.len() + allowed_extra {
+    // 所有阶段（含 Finished）都严格恰好 22 字段：契约白名单不存在任何阶段特例。
+    if object.len() != PLAYER_VIEW_FIELDS.len() {
         return Err(BridgeError::InternalError {
             detail: format!("view has {} fields, expected 22", object.len()),
         });

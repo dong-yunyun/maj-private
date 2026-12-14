@@ -173,6 +173,33 @@ if ($Suite -in @('functional', 'all')) {
             if ($code -ne 0) { $failed += 1 }
         }
 
+        # REQ-801/802 基准回归：golden 复算 0 偏差 + 抽样（≥200 例）双向比对 100% 一致。
+        $code = Invoke-Step -Label 'golden-compare' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', (Join-Path $RepoRoot 'scripts\golden_gen.py'),
+            '--compare', (Join-Path $RepoRoot 'data\golden')
+        ) -TimeoutMs 120000
+        if ($code -ne 0) { $failed += 1 }
+
+        $sampleOut = Join-Path $env:TMP 'rimj-sample-compare.jsonl'
+        $code = Invoke-Step -Label 'sample-compare' -Command $Cargo -Arguments @(
+            $RustTarget, 'run', '--release', '--offline', '--all-features',
+            '--manifest-path', $manifest, '--example', 'sample_compare', '--', '--out', $sampleOut
+        ) -TimeoutMs 180000
+        if ($code -ne 0) { $failed += 1 }
+        else {
+            $code = Invoke-Step -Label 'sample-compare-baseline' -Command 'python' -Arguments @(
+                '-X', 'utf8', '-B', (Join-Path $RepoRoot 'scripts\golden_gen.py'),
+                '--compare', (Join-Path $RepoRoot 'data\golden'), '--sample-jsonl', $sampleOut
+            ) -TimeoutMs 120000
+            if ($code -ne 0) { $failed += 1 }
+        }
+
+        # REQ-804 一致性用例（脱离 HTTP/WS 服务端，只经桥接 stdio）。
+        $code = Invoke-Step -Label 'consistency' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', '-m', 'tests.consistency', '--cases', (Join-Path $RepoRoot 'data\cases')
+        ) -WorkDir $RepoRoot -TimeoutMs 120000
+        if ($code -ne 0) { $failed += 1 }
+
         # 独立补盲用例汇总（放最后 → 一定落在日志尾部，不会被截断掉）。
         Write-Log '===== independent case results ====='
         foreach ($file in (Get-ChildItem -LiteralPath $resultDir -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object Name)) {
@@ -184,11 +211,28 @@ if ($Suite -in @('functional', 'all')) {
     }
 }
 
-foreach ($placeholder in @('isolation', 'consistency')) {
-    if ($Suite -eq $placeholder) {
-        Write-Log "----- [$placeholder] -----"
-        Write-Log "  SKIP: $placeholder 套件在批次 3 实现（tests/$placeholder/）；本轮不跑，避免空套件误报通过"
+# ---- consistency：REQ-804 一致性用例（独立于 HTTP/WS 服务端） ----------
+if ($Suite -eq 'consistency') {
+    $manifest = Sync-BridgeMirror -RepoRoot $RepoRoot -TmpRoot $env:TMP
+    $code = Invoke-Step -Label 'bridge-bin' -Command $Cargo -Arguments @(
+        $RustTarget, 'build', '--release', '--offline', '--all-features',
+        '--bin', 'riichi-bridge', '--manifest-path', $manifest
+    )
+    if ($code -ne 0) {
+        $failed += 1
     }
+    else {
+        $env:RIMJ_BRIDGE_BIN = Join-Path $env:CARGO_TARGET_DIR 'release\riichi-bridge.exe'
+        $code = Invoke-Step -Label 'consistency' -Command 'python' -Arguments @(
+            '-X', 'utf8', '-B', '-m', 'tests.consistency', '--cases', (Join-Path $RepoRoot 'data\cases')
+        ) -WorkDir $RepoRoot -TimeoutMs 120000
+        if ($code -ne 0) { $failed += 1 }
+    }
+}
+
+if ($Suite -eq 'isolation') {
+    Write-Log '----- [isolation] -----'
+    Write-Log '  SKIP: isolation 套件由 lint 槽的 run_isolation.py 承担；本入口不重复执行'
 }
 
 if ($failed -ne 0) {

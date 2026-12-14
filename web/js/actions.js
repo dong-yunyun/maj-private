@@ -117,6 +117,31 @@
     return true;
   }
 
+  function sendMode(mode, extra) {
+    if (!SESSION.socket || SESSION.socket.readyState !== 1) {
+      setBanner("未连接服务端");
+      return false;
+    }
+    var frame = { type: "mode", mode: String(mode) };
+    if (extra && typeof extra.follow_seat === "number") { frame.follow_seat = extra.follow_seat; }
+    if (extra && extra.confirm === true) { frame.confirm = true; }
+    SESSION.socket.send(JSON.stringify(frame));
+    return true;
+  }
+
+  function replaySeek(seed, step) {
+    if (!SESSION.socket || SESSION.socket.readyState !== 1) {
+      setBanner("未连接服务端");
+      return false;
+    }
+    SESSION.socket.send(JSON.stringify({
+      type: "replay_seek",
+      seed: Number(seed || 0),
+      step: Number(step || 0)
+    }));
+    return true;
+  }
+
   function rejectSchema(version) {
     setBanner("协议版本不符（schema_version=" + version + "），请刷新或升级客户端");
     SESSION.connected = false;
@@ -145,6 +170,14 @@
     }
     if (message.type === "view") {
       if (message.data && global.RimjBoard) { global.RimjBoard.renderView(message.data); }
+      return;
+    }
+    if (message.type === "mode") {
+      if (global.RimjSpectator && global.RimjSpectator.renderMode) {
+        global.RimjSpectator.renderMode(message.mode, message.banner);
+      } else {
+        setBanner(message.banner || "");
+      }
       return;
     }
     if (message.type === "hint") {
@@ -219,6 +252,8 @@
     needsConfirm: needsConfirm,
     connect: connect,
     sendChoice: sendChoice,
+    sendMode: sendMode,
+    replaySeek: replaySeek,
     session: SESSION
   };
 }(window));

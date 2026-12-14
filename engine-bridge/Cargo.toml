@@ -36,3 +36,11 @@ path = "examples/determinism_check.rs"
 [[example]]
 name = "speed_probe"
 path = "examples/speed_probe.rs"
+
+[[example]]
+name = "sample_compare"
+path = "examples/sample_compare.rs"
+
+[[example]]
+name = "case_runner"
+path = "examples/case_runner.rs"
