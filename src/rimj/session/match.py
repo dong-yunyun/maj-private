@@ -17,6 +17,7 @@
 """
 
 import os
+import queue
 import secrets
 import threading
 import time
@@ -73,6 +74,45 @@ class SeatSlot:
         return HUMAN_TIMEOUT_S if self.is_human else BOT_TIMEOUT_S
 
 
+class _BotWorker:
+    """每座位常驻 daemon 线程：机器决策经队列执行，避免每次决策新建线程的开销（REQ-205 超时仍由 Event.wait 限时）。
+
+    生命周期：首次需要该座位决策时创建，会话结束（`_finish`/`_fail`）时由
+    `Match._shutdown_bot_workers` 投递哨兵并 join 回收；即使决策方阻塞，线程为 daemon
+    且在当前调用返回后立即退出，不阻止进程退出。
+    """
+
+    def __init__(self, seat):
+        self._queue = queue.Queue()
+        self._thread = threading.Thread(
+            target=self._run, name="bot-worker-%d" % seat, daemon=True
+        )
+        self._thread.start()
+
+    def _run(self):
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            event, box, bot, options, deadline_ms = item
+            try:
+                box["choice"] = bot.choose(options, deadline_ms=deadline_ms)
+            except BaseException as exc:  # 含 BotCrashed：回主线程按既有分支处理
+                box["error"] = exc
+            finally:
+                event.set()
+
+    def submit(self, bot, options, deadline_ms):
+        event = threading.Event()
+        box = {}
+        self._queue.put((event, box, bot, options, deadline_ms))
+        return event, box
+
+    def stop(self):
+        self._queue.put(None)
+        self._thread.join(timeout=0.2)
+
+
 class Match:
     """一局对局的会话状态机。"""
 
@@ -107,6 +147,7 @@ class Match:
         self.timer_handles = {}
         # 真人 WS 网关（仅 `main.serve` 生产路径注入；测试可注入 human_policy）。
         self.human_gateway = None
+        self.bot_workers = {}
         self.last_timeout_elapsed_ms = None
         self.human_seat = config.players.index("human") if "human" in config.players else 0
         # 每步状态指纹链（settlement.replay_chain 的来源；由桥接 `chain_step` 产出）。
@@ -319,30 +360,29 @@ class Match:
             self.timer_handles.pop(seat, None)
 
     def _decide_bot(self, bot, options, slot, handle):
-        """机器座位 3s 超时由会话层强制兜底（REQ-205）：限时等待决策方，到点自动摸切/PASS。"""
-        box = {}
+        """机器座位 3s 超时由会话层强制兜底（REQ-205）：每座位常驻 worker + Event.wait 限时等待。
 
-        def run():
-            try:
-                box["choice"] = bot.choose(options, deadline_ms=int(slot.timeout_s * 1000))
-            except BaseException as exc:  # 含 BotCrashed：回主线程按既有分支（接管）处理
-                box["error"] = exc
-
-        worker = threading.Thread(target=run, name="bot-decide-%d" % slot.seat, daemon=True)
-        worker.start()
-        deadline = time.monotonic() + slot.timeout_s
-        while worker.is_alive():
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            worker.join(min(remaining, 0.05))
-        if worker.is_alive():
+        到点仍未返回 → 触发 Timers.due() 记超时并抛 TimeoutError，由 `_decide` 的
+        `except TimeoutError` 分支自动摸切/PASS；不按决策新建线程（perf 回归修复）。
+        """
+        worker = self.bot_workers.get(slot.seat)
+        if worker is None:
+            worker = _BotWorker(slot.seat)
+            self.bot_workers[slot.seat] = worker
+        event, box = worker.submit(bot, options, int(slot.timeout_s * 1000))
+        if not event.wait(slot.timeout_s):
             # 到点：Timers.due() 弹出到期定时器（唯一调用点），再由 TimeoutError 分支兜底。
             self.timers.due()
             raise TimeoutError("seat %d bot exceeded %ss" % (slot.seat, slot.timeout_s))
         if "error" in box:
             raise box["error"]
         return box.get("choice")
+
+    def _shutdown_bot_workers(self):
+        workers = list(self.bot_workers.values())
+        self.bot_workers.clear()
+        for worker in workers:
+            worker.stop()
 
     def _decide_human(self, seat, window_id, options, deadline):
         """真人决策：优先走 WS 网关（阻塞等上行，事件驱动）；测试/压测可注入策略。"""
@@ -505,6 +545,7 @@ class Match:
 
     def _finish(self):
         self.state = FINISHED
+        self._shutdown_bot_workers()
         # 终局点数取自 Finished 阶段的视图 `scores` 字段（22 字段契约内，不新增字段）。
         try:
             response = self.client.view(0)
@@ -574,6 +615,7 @@ class Match:
         self.state = FAILED
         self.failure_code = code
         self.failure_detail = detail
+        self._shutdown_bot_workers()
         telemetry.emit("bridge", "failed", code=code, detail=str(detail)[:200])
 
     # ---- 记录 ----------------------------------------------------
