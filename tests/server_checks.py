@@ -174,6 +174,7 @@ def _http_raw_status(base, path):
 
 ASSET_MARKERS = {
     "/assets/css/tiles.css": ".tile",
+    "/assets/css/layout.css": "grid-template-areas",
     "/assets/js/board.js": "RimjBoard",
     "/assets/js/actions.js": "RimjActions",
     "/assets/js/spectator.js": "RimjSpectator",
@@ -451,6 +452,19 @@ def check_human_gateway():
     options = [item for item in sent if item.get("type") == "options"][0]
     assert options["window"] == 7 and options["actions"] == ["dahai 1m", "pass"], "options=%r" % (options,)
     assert options["view"] == {"hand": ["1m"]}, "options 必须带上 view（首帧可渲染）"
+    # IF-W02：options 帧必须带中文标签 / 选择项 / can_undo 恒 False / hint（DTC-025）。
+    assert options.get("labels") == ["打 1m", "过"], "labels=%r" % (options.get("labels"),)
+    assert options.get("can_undo") is False, "can_undo=%r" % (options.get("can_undo"),)
+    assert options.get("responses") == [], "responses=%r" % (options.get("responses"),)
+    assert options.get("choices") == [
+        {"index": 0, "text": "dahai 1m", "label": "打 1m"},
+        {"index": 1, "text": "pass", "label": "过"},
+    ], "choices=%r" % (options.get("choices"),)
+    hint = options.get("hint")
+    assert isinstance(hint, dict), "hint=%r" % (hint,)
+    assert hint.get("enabled") is False, "hint.enabled=%r" % (hint.get("enabled"),)
+    assert hint.get("shanten") is None, "hint.shanten=%r（未知不得编造）" % (hint.get("shanten"),)
+    assert hint.get("waits") == [], "hint.waits=%r" % (hint.get("waits"),)
 
     # 270s：下发 hint（只提示，不改变 300s 计时口径）。
     now[0] = 270.0

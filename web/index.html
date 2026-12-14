@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>rimj · 日麻规则服务器</title>
 <link rel="stylesheet" href="/assets/css/tiles.css">
+<link rel="stylesheet" href="/assets/css/layout.css">
 </head>
 <body>
 <!-- 九分区：顶栏 / 他家×3 / 中央牌河 / 我的座位 / 手牌区 / 摸牌位 / 动作栏 / 提示区 / 观战条 -->
@@ -28,6 +29,7 @@
   </section>
 
   <section id="my-seat" class="zone zone-myseat">
+    <span id="my-seat-info" class="info"></span>
     <div id="my-melds" class="melds"></div>
   </section>
 
@@ -78,23 +80,92 @@
 /* 真实上行（F-036）：连 WS → 收 welcome/options/view → 点按钮或快捷键发 choose。 */
 (function () {
   "use strict";
+  var selectedToken = null;
+
+  function handTiles() {
+    return document.querySelectorAll("#hand-tiles .tile");
+  }
+
+  /** 清空选牌态（重渲染/动作已发出后避免过期的高亮）。 */
+  function clearSelection() {
+    selectedToken = null;
+    var tiles = handTiles();
+    for (var i = 0; i < tiles.length; i += 1) {
+      tiles[i].classList.remove("selected");
+    }
+  }
+
+  /** 按 token 选中/取消选中手牌（点击与数字键共用同一选中态）。 */
+  function toggleToken(token) {
+    var tiles = handTiles();
+    var same = selectedToken === token;
+    selectedToken = same ? null : (token || null);
+    for (var i = 0; i < tiles.length; i += 1) {
+      tiles[i].classList.toggle("selected", !same && tiles[i].dataset.token === selectedToken);
+    }
+  }
+
+  function selectIndex(index) {
+    var tiles = handTiles();
+    var chosen = index >= 0 && index < tiles.length ? tiles[index] : null;
+    selectedToken = chosen ? (chosen.dataset.token || null) : null;
+    for (var i = 0; i < tiles.length; i += 1) {
+      tiles[i].classList.toggle("selected", tiles[i] === chosen);
+    }
+  }
+
+  /** 在动作栏里找指定 data-action 的按钮（只经按钮点击，不绕过确认流程）。 */
+  function actionButton(predicate) {
+    var buttons = document.querySelectorAll("#action-buttons button");
+    for (var i = 0; i < buttons.length; i += 1) {
+      if (predicate(buttons[i].dataset.action || "")) { return buttons[i]; }
+    }
+    return null;
+  }
+
+  function exactAction(action) {
+    return actionButton(function (candidate) { return candidate === action; });
+  }
+
+  var handHost = document.getElementById("hand-tiles");
+  if (handHost) {
+    handHost.addEventListener("click", function (event) {
+      var target = event.target;
+      while (target && target !== handHost && !(target.classList && target.classList.contains("tile"))) {
+        target = target.parentNode;
+      }
+      if (!target || target === handHost) { return; }
+      var token = target.dataset ? target.dataset.token : null;
+      if (!token) { return; }
+      toggleToken(token);
+    });
+  }
+
   var socket = RimjActions.connect("ws://" + window.location.host + "/");
   socket.onopen = function () { window.__RIMJ_WS = true; };
+  socket.addEventListener("message", function () { clearSelection(); });
   RimjActions.bindKeys({
     onSelectTile: function (index) {
-      var tiles = document.querySelectorAll("#hand-tiles .tile");
-      for (var i = 0; i < tiles.length; i += 1) {
-        tiles[i].classList.toggle("selected", i === index);
-      }
+      selectIndex(index);
     },
-    onRiichi: function () { RimjActions.sendChoice("riichi"); },
+    onRiichi: function () {
+      var button = selectedToken ? exactAction("riichi " + selectedToken) : null;
+      if (!button) {
+        button = actionButton(function (action) { return action.indexOf("riichi ") === 0; });
+      }
+      if (button) { button.click(); }
+    },
     onConfirm: function () {
-      var first = document.querySelector("#action-buttons button");
-      if (first) { first.click(); }
+      if (!selectedToken) { return; }
+      var button = exactAction("dahai " + selectedToken);
+      if (button) { button.click(); }
     },
     onTsumogiri: function () {
-      var first = document.querySelector("#action-buttons button");
-      if (first) { first.click(); }
+      var drawn = document.querySelector("#drawn-tile .tile");
+      var token = drawn && drawn.dataset ? drawn.dataset.token : null;
+      var button = token ? exactAction("dahai " + token) : null;
+      if (!button) { button = exactAction("pass"); }
+      if (button) { button.click(); }
     }
   });
   /* 观战条 / 时间轴 / 提示开关的点击处理在 RimjSpectator.bind() 里注册（REQ-605/701/704）：

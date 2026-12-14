@@ -12,6 +12,8 @@ WS 连接线程收到 `choose` 后调用 `deliver()` 唤醒。
 import threading
 import time
 
+from rimj.view import ui_model
+
 #: ESC-002：真人 300s，270s 提示。
 HUMAN_TIMEOUT_S = 300
 HUMAN_HINT_S = 270
@@ -53,11 +55,27 @@ class HumanGateway:
 
     # ---- 下发 -----------------------------------------------------
     def _emit_options(self, seat, entry):
+        """下发 options（IF-W02）：动作串 + 中文标签 + 选择项 + can_undo 恒 False + hint。
+
+        标签与 UIModel 同源（`ui_model.build` 的 action_labels / can_undo / hint），
+        不在这里另写一套映射；本轮引擎不给向听数据，hint 如实为未知（不编造）。
+        """
+        actions = list(entry["options"])
+        model = ui_model.build(entry.get("view"), actions, hint_on=False)
+        labels = list(model["action_labels"])
         self.emit(seat, {
             "type": "options",
             "window": int(entry["window"]),
             "seat": seat,
-            "actions": list(entry["options"]),
+            "actions": actions,
+            "labels": labels,
+            "choices": [
+                {"index": index, "text": action, "label": labels[index]}
+                for index, action in enumerate(actions)
+            ],
+            "responses": [],
+            "can_undo": model["can_undo"],
+            "hint": model["hint"],
             "deadline_ms": max(0, int((entry["deadline"] - self._clock()) * 1000)),
             "view": entry.get("view"),
         })

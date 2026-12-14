@@ -164,7 +164,12 @@
     if (message.type === "options") {
       SESSION.window = message.window;
       if (message.view && global.RimjBoard) { global.RimjBoard.renderView(message.view); }
-      buildActions({ legal_actions: message.actions || [] }, sendChoice);
+      buildActions({
+        legal_actions: message.actions || [],
+        action_labels: message.labels || [],
+        can_undo: false,
+        hint: message.hint || { shanten: null, waits: [], enabled: false }
+      }, sendChoice);
       setBanner("轮到你了 · 窗口 " + message.window);
       return;
     }

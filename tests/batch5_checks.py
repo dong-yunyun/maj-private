@@ -276,6 +276,7 @@ WEB = os.path.join(ROOT, "web")
 EXPECTED_FILES = (
     "index.html",
     os.path.join("css", "tiles.css"),
+    os.path.join("css", "layout.css"),
     os.path.join("js", "board.js"),
     os.path.join("js", "actions.js"),
     os.path.join("js", "spectator.js"),
@@ -316,6 +317,21 @@ def check_frontend():
         assert 'id="%s"' % (section, ) in html, "missing section id %r" % (section,)
     ok("web-3-nine-zones", "zones=%s" % (",".join(SECTION_IDS),))
 
+    # F-084：九分区栅格样式必须被 index.html 引用且内容真实存在（否则退化为默认文档流竖排）。
+    assert 'href="/assets/css/tiles.css"' in html, "index.html 未引用 tiles.css"
+    assert 'href="/assets/css/layout.css"' in html, "index.html 未引用 layout.css"
+    layout = _read(os.path.join(WEB, "css", "layout.css"))
+    assert "#app" in layout and ".layout" in layout, "layout.css 缺 #app.layout 外层容器"
+    assert "display: grid" in layout and "grid-template-areas" in layout, (
+        "layout.css 必须用 CSS Grid 排九分区（grid-template-areas）")
+    for area in SECTION_IDS:
+        assert area in layout, "layout.css 缺分区 %r 的栅格/样式" % (area,)
+    assert re.search(r"1280\s*[x×]\s*800", layout), "layout.css 未注明 1280x800 视窗约束"
+    assert re.search(r"overflow:\s*hidden", layout), "layout.css 需禁止滚动出界"
+    for token in FORBIDDEN_JS_TOKENS:
+        assert token not in layout, "forbidden token %r leaked into layout.css" % (token,)
+    ok("web-3b-layout", "layout.css: 九分区 grid-template-areas + 1280x800 视窗约束")
+
     css = _read(os.path.join(WEB, "css", "tiles.css"))
     # F-061：去掉 `.replace("#F5F2E8", "#F5F2E8")` 这类自身替换（no-op）的调试残留。
     assert re.search(r"#f5f2e8", css, re.I), "tile background colour #F5F2E8 missing"
@@ -341,6 +357,25 @@ def check_frontend():
         assert token not in joined, "forbidden token %r leaked into web JS" % (token,)
     ok("web-5-no-internal-refs", "JS has no %s" % (",".join(FORBIDDEN_JS_TOKENS),))
 
+    board = scripts["board.js"]
+    # 场风/自风：引擎牌名 1z~4z 必须转成 東/南/西/北，不能把 1z 直接拼进顶栏。
+    assert "WIND_LABELS" in board and '"1z"' in board and "東" in board, "board.js 缺场风牌名映射"
+    for token in ('"2z"', '"3z"', '"4z"', '"南"', '"西"', '"北"'):
+        assert token in board, "board.js 场风映射缺 %s" % (token,)
+    assert "round_wind" in board and "seat_wind" in board and "kyotaku" in board, (
+        "board.js 顶栏未渲染场风/自风/供托")
+    # 他家区：scores/melds_public/riichi_flags/ippatsu_flags 必须被渲染（不再只在传 opponents 时渲染）。
+    for field in ("scores", "melds_public", "riichi_flags", "ippatsu_flags"):
+        assert field in board, "board.js 未渲染他家字段 %s" % (field,)
+    assert "opponent-" in board and "renderOpponent" in board, "board.js 缺他家区渲染"
+    # 宝牌指示牌必须保留“宝牌”标签 + 牌块。
+    assert "宝牌" in board and "dora_indicators" in board, "board.js 宝牌标签/指示牌缺失"
+    # 牌块带 data-token，供点击选牌读取。
+    assert "dataset.token" in board, "board.js 牌块缺 data-token"
+    # 时间轴 [n/N] 归 spectator.js；board.renderView 不得再写 #step-counter。
+    assert "step-counter" not in board, "board.js 不得写 #step-counter（时间轴计数归 spectator.js）"
+    ok("web-8-board", "wind labels + opponents(scores/melds/flags) + dora label + data-token, no step-counter")
+
     actions = scripts["actions.js"]
     # F-058：原先 `assert "1" in actions and "9" in actions` 几乎恒真（数字字符遍地都是）。
     # 改为断言**键位分支结构**：数字键必须是 `parseInt` + 1..9 边界比较，其余三键各有分支。
@@ -355,7 +390,20 @@ def check_frontend():
     ):
         assert re.search(pattern, actions), "actions.js 缺 %s 的键位分支" % (label,)
     assert "onSelectTile" in actions and "onRiichi" in actions, "键位回调未接线"
-    ok("web-6-shortcuts", "keys: 1~9(parseInt+边界) / r / Enter / Space 分支齐备；can_undo=false")
+    # IF-W02/F-058：options 帧的中文标签要经 message.labels 进 buildActions（否则按钮显示 dahai 6m）。
+    assert re.search(r"action_labels\s*:\s*message\.labels", actions), (
+        "actions.js 未使用 message.labels（按钮会显示原始动作串）")
+    ok("web-6-shortcuts", "keys: 1~9(parseInt+边界) / r / Enter / Space 分支齐备；labels 接线；can_undo=false")
+
+    # D 手牌点击/快捷键接线（index.html 内联脚本）：点击选中、Enter 出选中牌、Space 摸切、
+    # r 只点 `riichi <tile>` 按钮（绝不发送裸 "riichi"）。
+    assert "hand-tiles" in html and 'addEventListener("click"' in html, (
+        "index.html 缺 #hand-tiles 点击委托（点手牌无反应）")
+    assert "selectedToken" in html and "dataset.token" in html, "index.html 缺选中牌 token 记录"
+    assert "dahai " in html and '"riichi "' in html, "快捷键未按 data-action 匹配 dahai/riichi 按钮"
+    assert 'sendChoice("riichi")' not in html, (
+        "index.html 不得发送裸 riichi 动作（引擎立直动作是 `riichi <tile>`）")
+    ok("web-9-hand-wiring", "hand click selection + Enter dahai<token> + Space tsumogiri/pass + r riichi<tile>")
 
     spectator = scripts["spectator.js"]
     for expected in ("◀◀", "◀", "▶", "▶▶", "requestGodMode"):

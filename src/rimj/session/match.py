@@ -217,9 +217,14 @@ class Match:
 
     # ---- 断线重连 ------------------------------------------------
     def disconnect(self, seat):
-        """断开连接：保留原 deadline（**不重置**计时口径）。"""
+        """断开连接：保留原 deadline（**不重置**计时口径）。
+
+        终局/失败后迟到的连接关闭不得把已终结状态改回 paused（否则测试与 UI 会看到
+        「对局未结束」的假象）。
+        """
         self.seats[seat].connected = False
-        self.state = PAUSED
+        if self.state not in (FINISHED, FAILED):
+            self.state = PAUSED
 
     def reconnect(self, seat, token):
         self.verify_token(seat, token)
