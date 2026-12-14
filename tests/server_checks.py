@@ -10,8 +10,10 @@
 记录目录由 pwsh 预建（沙箱下 Python 不能建目录），经 `RIMJ_CHECK_DATA` 注入。
 """
 
+import http.client
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -148,6 +150,71 @@ def _http_post(base, path):
         return error.code, payload
 
 
+def _http_raw(base, path):
+    """GET 原始响应（不解析 JSON）：返回 (status, headers, body_text)。"""
+    request = urllib.request.Request(base + path, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, response.headers, response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers, error.read().decode("utf-8", "replace")
+
+
+def _http_raw_status(base, path):
+    """按原样发送请求目标（避免客户端对 `..` 的规范化），返回状态码。"""
+    connection = http.client.HTTPConnection(base[len("http://"):], timeout=5)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        response.read()
+        return response.status
+    finally:
+        connection.close()
+
+
+ASSET_MARKERS = {
+    "/assets/css/tiles.css": ".tile",
+    "/assets/js/board.js": "RimjBoard",
+    "/assets/js/actions.js": "RimjActions",
+    "/assets/js/spectator.js": "RimjSpectator",
+}
+
+
+def check_http_static_assets(base):
+    """回归：index.html 引用的静态资源必须经 HTTP 真取得到（否则无样式/无脚本/不可操作）。"""
+    status, headers, html = _http_raw(base, "/")
+    assert status == 200, "GET / status=%r" % (status,)
+    content_type = headers.get("Content-Type", "")
+    assert content_type.startswith("text/html"), "GET / Content-Type=%r" % (content_type,)
+    for asset in ASSET_MARKERS:
+        assert asset in html, "index.html 未引用 %s" % asset
+    referenced = sorted(set(re.findall(r'(?:href|src)="(/assets/[^"]+)"', html)))
+    for asset in ASSET_MARKERS:
+        assert asset in referenced, "regex 未提取到 %s: %r" % (asset, referenced)
+
+    checked = []
+    for asset in referenced:
+        status, headers, body = _http_raw(base, asset)
+        assert status == 200, "GET %s status=%r" % (asset, status)
+        content_type = headers.get("Content-Type", "")
+        if asset.endswith(".css"):
+            assert content_type.startswith("text/css"), "%s Content-Type=%r" % (asset, content_type)
+        elif asset.endswith(".js"):
+            assert content_type.startswith("application/javascript"), (
+                "%s Content-Type=%r" % (asset, content_type))
+        assert body.strip(), "GET %s body 为空" % asset
+        marker = ASSET_MARKERS.get(asset)
+        if marker is not None:
+            assert marker in body, "%s body 缺少 %r" % (asset, marker)
+        checked.append("%s=%d" % (asset.rsplit("/", 1)[-1], len(body.encode("utf-8"))))
+
+    for bad in ("/assets/../src/rimj/main.py", "/assets/%2e%2e/src/rimj/main.py"):
+        status = _http_raw_status(base, bad)
+        assert status in (403, 404), "traversal %r -> status=%r（不得 200）" % (bad, status)
+    ok("http-8-static-assets",
+       "index.html -> 200 text/html; assets=%s; traversal=403/404" % ",".join(checked))
+
+
 def check_http(check_data):
     from rimj.config import Config
     from rimj.server.router import RimjHttpServer
@@ -225,6 +292,9 @@ def check_http(check_data):
         assert status == 422 and payload.get("code") == "REPLAY_MISMATCH", "过界 step -> %r/%r" % (
             status, payload)
         ok("http-7-replay-chain", "chain_ok=False/absent 且越界 step -> 422 REPLAY_MISMATCH")
+
+        # 回归：index.html 引用的 /assets/* 必须真能取到（CSS/JS 404 → 无牌不可操作）。
+        check_http_static_assets(base)
     finally:
         server.shutdown()
         thread.join(timeout=5)

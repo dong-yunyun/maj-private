@@ -1,6 +1,7 @@
 """HTTP 静态与路由（F-061/F-064 / IF-H01~H06 / FP-016）。
 
-路由：`/`（index.html）、`/healthz`、`/replay/list`、`/replay/<seed>`、`/replay/<seed>?step=n`；
+路由：`/`（index.html）、`/assets/<相对路径>`（映射到 `web/` 根，如 `/assets/css/tiles.css` →
+`web/css/tiles.css`）、`/healthz`、`/replay/list`、`/replay/<seed>`、`/replay/<seed>?step=n`；
 非 GET 的 `/replay/*` 与一切 POST → **405**；不存在的 seed → **404 + `REPLAY_NOT_FOUND`**。
 端口占用 → 抛 `PortInUse`，由 `main` 以非 0 退出并提示换端口。
 """
@@ -9,7 +10,7 @@ import json
 import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from rimj import telemetry
 
@@ -149,8 +150,12 @@ def make_handler(config, status_provider=None, web_root=None, replay_verifier=No
             self.wfile.write(body)
 
         def _forbidden_traversal(self, candidate, base):
-            resolved = os.path.abspath(candidate)
-            return not resolved.startswith(os.path.abspath(base))
+            resolved = os.path.normcase(os.path.abspath(candidate))
+            base_resolved = os.path.normcase(os.path.abspath(base))
+            try:
+                return os.path.commonpath([resolved, base_resolved]) != base_resolved
+            except ValueError:
+                return True
 
         # ---- 路由 ------------------------------------------------
         def do_POST(self):
@@ -177,7 +182,9 @@ def make_handler(config, status_provider=None, web_root=None, replay_verifier=No
                 return
 
             if path.startswith("/assets/"):
-                candidate = os.path.join(root, path.lstrip("/").replace("/", os.sep))
+                # 剥掉 `/assets/` 前缀再映射到 web 根：`/assets/css/tiles.css` → `<root>/css/tiles.css`。
+                relative = unquote(path[len("/assets/"):])
+                candidate = os.path.join(root, relative.replace("/", os.sep))
                 if self._forbidden_traversal(candidate, root):
                     self._send_json(403, {"type": "error", "code": "FORBIDDEN", "detail": "path traversal"})
                     return
