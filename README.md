@@ -78,13 +78,16 @@ python -X utf8 -m rimj.main --port 8765 --seed 20261214 --preset majsoul --playe
 
 ## 关闭服务
 
-- 前台运行：在终端按 `Ctrl+C`。
-- 终端已关闭或后台残留：用 `Get-NetTCPConnection` 查监听进程并结束：
+推荐在任意 PowerShell 窗口用 `scripts\stop.ps1` 按端口停止服务：
 
 ```powershell
-Get-NetTCPConnection -LocalPort 8765 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }
+pwsh -NoProfile -File scripts\stop.ps1          # 默认 8765
+pwsh -NoProfile -File scripts\stop.ps1 -Port 18765
 ```
 
+- 前台运行：在终端按 `Ctrl+C`，现在会自动终止服务及其桥接子进程。
+- 终端无响应，或服务是从别处启动的：用上面的 `scripts\stop.ps1`（已封装“按监听端口查进程并结束”的逻辑，
+  会终止监听进程的整个进程树，并清理残留的 `riichi-bridge` 子进程）。
 - 如有残留桥接子进程：
 
 ```powershell
