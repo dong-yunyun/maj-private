@@ -13,12 +13,14 @@ function Write-Log {
 }
 
 # 启动子进程并返回其退出码；stdout/stderr 继承到当前控制台。
+# -TimeoutMs > 0 时到点强制结束并返回 124（防止单步吃满整槽时间预算、丢失后续步骤证据）。
 function Invoke-Step {
     param(
         [Parameter(Mandatory)][string]$Label,
         [Parameter(Mandatory)][string]$Command,
         [string[]]$Arguments = @(),
-        [string]$WorkDir
+        [string]$WorkDir,
+        [int]$TimeoutMs = 0
     )
     $quoted = foreach ($a in $Arguments) {
         if ($a -match '[\s"]') { '"' + ($a -replace '"', '\"') + '"' } else { $a }
@@ -34,8 +36,20 @@ function Invoke-Step {
         $psi.RedirectStandardError = $false
         if ($WorkDir) { $psi.WorkingDirectory = $WorkDir }
         $proc = [System.Diagnostics.Process]::Start($psi)
-        $proc.WaitForExit()
-        $code = $proc.ExitCode
+        if ($TimeoutMs -gt 0) {
+            if (-not $proc.WaitForExit($TimeoutMs)) {
+                Write-Log "STEP-TIMEOUT: [$Label] exceeded ${TimeoutMs}ms, killing (退出码按 124 记)"
+                try { $proc.Kill() } catch { }
+                $code = 124
+            }
+            else {
+                $code = $proc.ExitCode
+            }
+        }
+        else {
+            $proc.WaitForExit()
+            $code = $proc.ExitCode
+        }
     }
     catch {
         Write-Log "STEP-ERROR: $($_.Exception.Message)"

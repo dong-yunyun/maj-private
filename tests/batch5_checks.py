@@ -221,7 +221,9 @@ def check_heuristic(bridge_bin, target=None, budget_s=None):
     `RIMJ_HEURISTIC_GAMES` / `RIMJ_HEURISTIC_BUDGET_S` 仅供排查时改样本，不作为放行开关。
     """
     target = int(os.environ.get("RIMJ_HEURISTIC_GAMES", target or 500))
-    budget_s = float(os.environ.get("RIMJ_HEURISTIC_BUDGET_S", budget_s or 120.0))
+    # 实测吞吐 ≈3.5 games/s（EV-137：418 局/120.3s），500 局约需 145s；预算给 200s 余量。
+    # 预算仍只防挂死：耗尽即失败，不因预算放行（F-056）。
+    budget_s = float(os.environ.get("RIMJ_HEURISTIC_BUDGET_S", budget_s or 200.0))
     client = BridgeClient([bridge_bin]).start()
     completed = 0
     failures = 0
@@ -263,6 +265,7 @@ def check_heuristic(bridge_bin, target=None, budget_s=None):
         "要分批累计请按 test-plan §10.3 跨批累计后断言总数，不得以预算为由放行"
         % (detail, budget_s))
     ok("heuristic-1-batch", detail)
+    print("[heuristic-evidence] %s" % (detail,), file=sys.stderr, flush=True)
     return completed, target, False
 
 

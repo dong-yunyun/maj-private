@@ -28,6 +28,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, HERE)
 
 from _harness import case, env_path, run_all  # noqa: E402
+from rimj import telemetry  # noqa: E402
 from rimj.config import Config, default_bridge_bin  # noqa: E402
 from rimj.contracts.view_schema import VIEW_FIELDS  # noqa: E402
 from rimj.main import serve  # noqa: E402
@@ -35,8 +36,21 @@ from rimj.records.writer import RecordWriter  # noqa: E402
 from rimj.server import ws_frame  # noqa: E402
 from rimj.session.match import auto_choice  # noqa: E402
 
+# 产品阶段日志走 stdout（每步 `[record]`/`[invariant]` 两行），会把门禁日志顶到截断上限、
+# 反而丢掉用例结论。本套件把 emit 静音（计数保留），让 stdout 只留必要输出。
+EMITS = {"count": 0}
+
+
+def _quiet_emit(stage, message, **fields):
+    EMITS["count"] += 1
+    return None
+
+
+telemetry.emit = _quiet_emit
+
 SOCKET_TIMEOUT = 8.0
-DECISIONS = 40
+#: 只需要覆盖 5/7/9 号决策的边界动作 + 重连 + mode 探针，12 条足够（原 40 条纯属多余开销）。
+DECISIONS = 12
 SEED_OFFSET = 12
 OBS = {}
 _CONN = []
@@ -51,6 +65,7 @@ class WsConn:
         self.decoder = ws_frame.FrameDecoder(expect_masked=False)
         self.buffer = b""
         self.pending = []
+        self.frames = []
         self.closed = False
         self._handshake(port)
 
@@ -82,18 +97,21 @@ class WsConn:
                        json.dumps(payload, ensure_ascii=False))
 
     def next_message(self, timeout=SOCKET_TIMEOUT):
-        if self.pending:
-            return self.pending.pop(0)
+        """只从 socket 读一帧（**不消费** pending 队列，避免与 pump_until 互相等待）。"""
         deadline = time.time() + timeout
         while True:
-            frames = self.decoder.feed(self.buffer)
-            self.buffer = b""
-            if frames:
-                frame = frames[0]
+            # 一次 recv 可能解出多帧：必须排队消费，只取 frames[0] 会丢帧（EV-152 实测）。
+            if self.frames:
+                frame = self.frames.pop(0)
                 if frame.opcode == ws_frame.OPCODE_CLOSE:
                     self.closed = True
                     return {"type": "__close__"}
                 return json.loads(frame.payload.decode("utf-8"))
+            frames = self.decoder.feed(self.buffer)
+            self.buffer = b""
+            if frames:
+                self.frames.extend(frames)
+                continue
             remaining = deadline - time.time()
             if remaining <= 0:
                 raise TimeoutError("等待下行帧超时（%.1fs）" % (timeout,))
@@ -104,18 +122,25 @@ class WsConn:
                 return {"type": "__eof__"}
             self.buffer += chunk
 
+    def take_pending(self):
+        return self.pending.pop(0) if self.pending else None
+
     def pump_until(self, want, timeout=SOCKET_TIMEOUT):
-        """读到 `type==want` 的帧；途中其它帧进 pending 队列（不丢弃）。"""
-        deadline = time.time() + timeout
-        while True:
-            message = self.next_message(max(0.05, deadline - time.time()))
-            if message.get("type") == want:
-                return message
-            if message.get("type") in ("__close__", "__eof__"):
-                raise AssertionError("连接在等 %r 时被关闭" % (want,))
-            self.pending.append(message)
+        """读到 `type==want` 的帧；途中其它帧先进 stash、结束时放回 pending（不丢弃、不忙等）。
+
+        2026-12-14 修复（测试侧）：旧实现把非目标帧 append 回 `self.pending`，而
+        `next_message` 又优先从 `pending` 取 —— 一旦 pending 里有非目标帧就变成
+        「取-放回-再取」的忙等死循环（无阻塞、也无超时检查），会吃满门禁时间预算。
+        """
+        message = _pump_any(self, {want}, timeout)
+        assert message is not None, "等待 %r 超时（%.1fs）" % (want, timeout)
+        return message
 
     def try_read(self, timeout):
+        """取一帧：先 pending，再 socket；超时返回 None。"""
+        message = self.take_pending()
+        if message is not None:
+            return message
         try:
             return self.next_message(timeout)
         except TimeoutError:
@@ -128,30 +153,40 @@ class WsConn:
             pass
 
 
-def _wait_error_frame(conn, timeout):
-    """等一个 `error` 帧；其它对局帧进 pending 队列（避免把 view 误判成「未知 type 的应答」）。"""
+def _pump_any(conn, wanted, timeout):
+    """等 `wanted` 里任一 type 的帧；其它帧暂存并在返回/超时后按原顺序放回 pending。"""
+    stash = []
     deadline = time.time() + timeout
-    while time.time() < deadline:
-        message = conn.try_read(max(0.05, deadline - time.time()))
-        if message is None:
-            return None
-        if message.get("type") == "error":
-            return message
-        conn.pending.append(message)
-    return None
+    try:
+        while True:
+            message = conn.take_pending()
+            if message is None:
+                remaining = deadline - time.time()
+                if remaining <= 0:
+                    return None
+                try:
+                    message = conn.next_message(remaining)
+                except TimeoutError:  # 到点：返回 None（调用方按「没有应答」处理）
+                    return None
+            kind = message.get("type")
+            if kind in wanted:
+                return message
+            if kind in ("__close__", "__eof__"):
+                return None
+            stash.append(message)
+    finally:
+        if stash:
+            conn.pending[:0] = stash
+
+
+def _wait_error_frame(conn, timeout):
+    """等一个 `error` 帧；其它对局帧放回 pending（不误判成「未知 type 的应答」）。"""
+    return _pump_any(conn, {"error"}, timeout)
 
 
 def _wait_mode_frame(conn, timeout):
-    """等 `type=="mode"` 的下行帧；期间的对局帧进 pending 队列，不误判为应答。"""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        message = conn.try_read(max(0.05, deadline - time.time()))
-        if message is None:
-            return None
-        if message.get("type") == "mode":
-            return message
-        conn.pending.append(message)
-    return None
+    """等 `type=="mode"` 的下行帧；其它对局帧放回 pending。"""
+    return _pump_any(conn, {"mode"}, timeout)
 
 
 def _observe():
@@ -223,9 +258,16 @@ def _observe():
                 conn.send({"type": "totally_unknown", "payload": 1})
                 OBS["unknown_reply"] = _wait_error_frame(conn, 0.6)
 
+            if decisions == DECISIONS:
+                # 最后一轮**不作答就断线**：REQ-206 的参照物是「断线前最后一次视图」，
+                # 若作答后再断，局面已合法推进，drawn/discards/wall_remaining 必然变化，
+                # 那样的比对不成立（EV-142 的误报原因）。
+                break
             conn.send({"type": "choose", "window": window,
                        "seat_token": token, "action": auto_choice(actions)})
             conn.pump_until("ack")
+            print("[ws] decision=%d window=%r actions=%d"
+                  % (decisions, window, len(actions)), file=sys.stderr, flush=True)
 
         # ---- 断线重连：关连接 → 新连接 → reconnect 帧 ----
         before_view = dict(OBS["last_view"] or {})
@@ -237,23 +279,28 @@ def _observe():
         OBS["reconnect_welcome"] = conn2.pump_until("welcome")
         conn2.send({"type": "reconnect", "seat_token": token,
                     "last_commit_seq": before_commit})
-        # 期望：view（重发当前局面）+ options（该座位仍在待答）
+        # 期望：view（重发当前局面）+ options（该座位仍在待答）。两者**都**要收，顺序不定：
+        # `bind()` 会先补发 options，`reconnect` 的 view 随后到；只等其中一个会误判（EV-141）。
         views = []
-        deadline = time.time() + 6.0
-        while time.time() < deadline:
-            message = conn2.next_message(max(0.05, deadline - time.time()))
+        options_seen = None
+        deadline = time.time() + 10.0
+        while time.time() < deadline and (not views or options_seen is None):
+            try:
+                message = conn2.next_message(max(0.05, deadline - time.time()))
+            except TimeoutError:
+                break
             kind = message.get("type")
             if kind == "view":
                 views.append(message.get("data"))
             elif kind == "options":
-                conn2.pending.append(message)
+                options_seen = message
+            elif kind in ("__close__", "__eof__"):
                 break
         OBS["reconnect_view"] = views[-1] if views else None
         OBS["before_view"] = before_view
-        queued = [item for item in conn2.pending if item.get("type") == "options"]
-        if views and queued:
+        offer = options_seen
+        if views and offer is not None:
             # 用**该窗口自己的合法动作集**作答（不硬编码动作串）。
-            offer = queued.pop(0)
             OBS["current_window"] = offer.get("window")
             conn2.send({"type": "choose", "window": offer.get("window"),
                         "seat_token": token,

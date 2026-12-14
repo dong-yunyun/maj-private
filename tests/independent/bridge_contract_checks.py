@@ -215,7 +215,12 @@ def tc018():
     extra = sorted(set(view) - set(VIEW_FIELDS))
     missing = sorted(set(VIEW_FIELDS) - set(view))
     # 契约单一来源：桥接产出的视图必须能通过 Python 侧同一份白名单校验。
-    validate_view(view)  # 失败即抛 ViewSchemaError（字段集合不是恰好 22）
+    try:
+        validate_view(view)  # 字段集合不是恰好 22 时抛 ViewSchemaError
+    except Exception as error:
+        raise AssertionError(
+            "终局 view 未通过 Python validate_view：%s（extra=%r missing=%r；"
+            "REQ-301 要求恰好 22 字段）" % (error, extra, missing))
     return "finished fields=%d schema_version=%r extra=%r missing=%r" % (
         len(view), view.get("schema_version"), extra, missing)
 

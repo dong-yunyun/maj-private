@@ -2,7 +2,7 @@
 
 - 需求 ID：REQ-20261214-001
 - 类型：normal
-- 阶段：test_code_review（测试代码评审）
+- 阶段：testing（测试执行）
 - 状态：active
 - 事实源（权威）：`.requirements/REQ-20261214-001/`
 - 版本化副本（本目录）：`docs/REQ-20261214-001/`，随代码提交，历史即版本

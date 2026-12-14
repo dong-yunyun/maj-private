@@ -24,27 +24,74 @@ def case(cid, title):
     return register
 
 
+def _short_rows(rows):
+    """把 `VERDICT ID title | detail` 压成 `VERDICT ID | detail(≤200)`，控制回显体积。"""
+    short = []
+    for line in rows:
+        verdict, rest = line.split(" ", 1)
+        if " | " in rest:
+            head, detail = rest.split(" | ", 1)
+        else:
+            head, detail = rest, ""
+        cid = head.split(" ", 1)[0]
+        short.append("%s %s | %s" % (verdict, cid, detail[:200]))
+    return short
+
+
+def _dump_results(suite, rows):
+    """把逐条用例结论写进 `RIMJ_RESULT_DIR`（门禁日志会截断，TMP 文件由 pwsh 末尾回显）。"""
+    import os
+
+    target_dir = os.environ.get("RIMJ_RESULT_DIR")
+    if not target_dir:
+        return
+    try:
+        os.makedirs(target_dir, exist_ok=True)
+    except OSError:
+        pass
+    try:
+        with open(os.path.join(target_dir, "%s.txt" % (suite,)), "w", encoding="utf-8") as handle:
+            handle.write("[%s]\n" % (suite,))
+            for line in rows:
+                handle.write(line + "\n")
+    except OSError as error:  # 证据落盘失败不影响用例结论
+        print("[%s] WARN cannot dump results: %r" % (suite, error), file=sys.stderr)
+
+
 def run_all(suite):
+    started = __import__("time").time()
     failed = []
+    rows = []
     for cid, title, fn in CASES:
         try:
             detail = fn()
         except AssertionError as error:
             failed.append(cid)
+            rows.append("FAIL %s %s | %s" % (cid, title, error))
             print("FAIL %s %s | %s" % (cid, title, error), flush=True)
             print("[%s] FAIL %s" % (cid, error), file=sys.stderr, flush=True)
         except Exception as error:  # 环境/接口异常同样记为该用例失败，不中断其余用例
             failed.append(cid)
+            rows.append("ERROR %s %s | %r" % (cid, title, error))
             print("ERROR %s %s | %r" % (cid, title, error), flush=True)
             print("[%s] ERROR %r\n%s" % (cid, error, traceback.format_exc(limit=4)),
                   file=sys.stderr, flush=True)
         else:
+            rows.append("PASS %s %s | %s" % (cid, title, detail or ""))
             print("PASS %s %s | %s" % (cid, title, detail or ""), flush=True)
             print("[%s] PASS %s" % (cid, detail or ""), file=sys.stderr, flush=True)
 
     total = len(CASES)
     passed = total - len(failed)
-    print("[%s] %d/%d cases passed" % (suite, passed, total), file=sys.stderr, flush=True)
+    elapsed = __import__("time").time() - started
+    # 紧凑 rollup：即使日志被截断，最后一行也能看出本套件每条用例的结论。
+    print("[%s] rollup %s" % (suite, " ".join(
+        "%s=%s" % (cid, "FAIL" if cid in failed else "PASS") for cid, _title, _fn in CASES)),
+        file=sys.stderr, flush=True)
+    print("[%s] %d/%d cases passed elapsed=%.1fs" % (suite, passed, total, elapsed),
+          file=sys.stderr, flush=True)
+    # 落盘的是「短行」版本（去掉长标题、明细截断），保证末尾一次性回显不超过截断上限。
+    _dump_results(suite, _short_rows(rows))
     if failed:
         print("[%s] FAILED %d case(s): %s" % (suite, len(failed), ",".join(failed)), flush=True)
         print("[%s] RESULT: FAIL" % (suite,), flush=True)

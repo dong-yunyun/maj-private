@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, HERE)
 
 from _harness import case, env_path, run_all  # noqa: E402
+from rimj import telemetry  # noqa: E402
 from rimj.bots.random_bot import RandomBot  # noqa: E402
 from rimj.bridge.client import BridgeClient  # noqa: E402
 from rimj.config import Config, default_bridge_bin  # noqa: E402
@@ -34,6 +35,17 @@ from rimj.main import make_replay_verifier  # noqa: E402
 from rimj.records.writer import RecordWriter  # noqa: E402
 from rimj.server.router import RimjHttpServer  # noqa: E402
 from rimj.session.match import FINISHED, Match, auto_choice  # noqa: E402
+
+# 与 ws 套件同理：本脚本要跑一整局，产品每步两行日志会把门禁日志顶到截断上限。
+EMITS = {"count": 0}
+
+
+def _quiet_emit(stage, message, **fields):
+    EMITS["count"] += 1
+    return None
+
+
+telemetry.emit = _quiet_emit
 
 SEED_OFFSET = 10
 TAMPER_OFFSET = 11
@@ -59,8 +71,51 @@ def _http_get(base, path):
         return error.code, payload
 
 
+def _mutate_json_line(line):
+    """把一行 JSON 的**第一个叶子值**改掉（保持 JSON 合法），用于「人为污染事件流」。
+
+    与具体字段名/牌面表示无关：RecordLine 的字段名随引擎版本变化，硬编码 `"1m"` 会
+    定位失败（EV-138 实测：events.jsonl 1553 行里没有 `"1m"` 字样）。改 id/type 之类的叶子
+    足以让重放解码失败或状态分叉，从而触发 422 REPLAY_MISMATCH。
+    """
+    payload = json.loads(line)
+    changed = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            for key in list(node):
+                value = node[key]
+                if isinstance(value, bool):
+                    node[key] = not value
+                    changed.append(key)
+                    return True
+                if isinstance(value, int):
+                    node[key] = value + 1
+                    changed.append(key)
+                    return True
+                if isinstance(value, str) and value:
+                    node[key] = value + "x"
+                    changed.append(key)
+                    return True
+                if walk(value):
+                    return True
+        elif isinstance(node, list):
+            for item in node:
+                if walk(item):
+                    return True
+        return False
+
+    if not walk(payload):
+        return None
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")), changed[0]
+
+
 def _tamper(records_root, seed, tamper_seed):
-    """复制一份记录，把中间某条 message 改掉（模拟「人为污染某步事件流」）。"""
+    """复制一份记录，把**最早一条** message_processed 改掉。
+
+    污染点必须尽量靠前：`?step=n` 只重放到第 n 个 processed，若污染在 n 之后，
+    该跳转点仍会「对得上」，TC-043 就会因用例自身选址错误而红（EV-138 前的教训）。
+    """
     source = os.path.join(records_root, str(seed))
     target = os.path.join(records_root, str(tamper_seed))
     for name in ("meta.json", "settlement.json"):
@@ -70,18 +125,22 @@ def _tamper(records_root, seed, tamper_seed):
             handle.write(text)
     with open(os.path.join(source, "events.jsonl"), "r", encoding="utf-8") as handle:
         lines = handle.readlines()
-    changed = 0
+
+    tampered_at = None
     for index, line in enumerate(lines):
-        if index < 4:
+        if "message_processed" not in line:
             continue
-        if '"1m"' in line:
-            lines[index] = line.replace('"1m"', '"9m"', 1)
-            changed += 1
-            break
-    assert changed == 1, "未能定位可污染的 message 行（events.jsonl 行数=%d）" % (len(lines),)
+        mutated = _mutate_json_line(line)
+        if mutated is None:
+            continue
+        lines[index] = mutated[0] + "\n"
+        tampered_at = (index + 1, mutated[1])
+        break
+    assert tampered_at is not None, (
+        "未能定位可污染的 message_processed 行（events.jsonl 行数=%d）" % (len(lines),))
     with open(os.path.join(target, "events.jsonl"), "w", encoding="utf-8") as handle:
         handle.writelines(lines)
-    return changed
+    return tampered_at
 
 
 def _observe():
@@ -117,7 +176,7 @@ def _observe():
     total = len(chain_steps)
     assert total > 10, "replay_chain 步数过少: %d" % (total,)
 
-    _tamper(records_root, seed, tamper_seed)
+    OBS["tampered"] = _tamper(records_root, seed, tamper_seed)
 
     httpd = RimjHttpServer(config, status_provider=match,
                            replay_verifier=make_replay_verifier(config))
@@ -186,17 +245,25 @@ def tc041():
     return " | ".join(evaluated)
 
 
-@case("TC-042", "?step=n 的越界与非法下标一律 4xx（REQ-703 边界）")
+@case("TC-042", "?step=n 的越界与非法下标一律 4xx；空值等价于「未带 step」（REQ-703 边界）")
 def tc042():
     obs = _observe()
     bad = []
     for raw, (status, payload) in obs["bounds"].items():
+        if raw == "":
+            continue  # 空值单独判（见下）
         if status < 400 or status >= 500:
             bad.append("step=%r -> status=%r payload=%r" % (raw, status, payload))
     assert not bad, "下列越界请求未按 4xx 拒绝: %s" % ("; ".join(bad),)
+    # `?step=`（空值）：`parse_qs` 默认丢弃空值，等价于「未带 step」→ 全量详情 200。
+    # 这是 HTTP 语义而非缺陷（EV-142 的误报原因），单独断言其形状。
+    blank_status, blank_payload = obs["bounds"][""]
+    assert blank_status == 200 and "events" in blank_payload and "settlement" in blank_payload, (
+        "空 step 应等价于未带 step，返回全量详情: status=%r keys=%r"
+        % (blank_status, sorted(blank_payload)))
     detail = ", ".join("%r->%d/%s" % (raw, status, payload.get("code"))
-                       for raw, (status, payload) in sorted(obs["bounds"].items()))
-    return detail
+                       for raw, (status, payload) in sorted(obs["bounds"].items()) if raw)
+    return "%s; ''(空)->200 全量详情" % (detail,)
 
 
 @case("TC-043", "污染一条 message 后 ?step=n 必须报警（422）而非静默展示（REQ-703）")

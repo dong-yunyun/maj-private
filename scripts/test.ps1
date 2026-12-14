@@ -96,7 +96,7 @@ if ($Suite -in @('functional', 'all')) {
         $env:RIMJ_RECORDS_DIR = $recordsRoot
         $code = Invoke-Step -Label 'e2e-full-game' -Command 'python' -Arguments @(
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\integration\e2e_full_game.py')
-        )
+        ) -TimeoutMs 180000
         if ($code -ne 0) { $failed += 1 }
 
         # 服务层 / 视图层检查（WS 六项 + HTTP 五路由 + 观战隔离 + 定时器）。
@@ -106,13 +106,14 @@ if ($Suite -in @('functional', 'all')) {
         $env:RIMJ_CHECK_DATA = $checkData
         $code = Invoke-Step -Label 'server-checks' -Command 'python' -Arguments @(
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\server_checks.py')
-        )
+        ) -TimeoutMs 180000
         if ($code -ne 0) { $failed += 1 }
 
         # 批次 5：ws_server 连接隔离 / external 崩溃隔离 / heuristic 批量 / 前端静态。
+        # 预算 300s：启发式 500 局实测 ≈145s（3.5 games/s）+ 其余检查。
         $code = Invoke-Step -Label 'batch5-checks' -Command 'python' -Arguments @(
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\batch5_checks.py')
-        )
+        ) -TimeoutMs 300000
         if ($code -ne 0) { $failed += 1 }
 
         # 测试角色独立补盲（REQ-20261214-001 test_design）：目录一律由 pwsh 预建
@@ -125,29 +126,35 @@ if ($Suite -in @('functional', 'all')) {
             New-Item -ItemType Directory -Force -Path (Join-Path $probeRoot $name) -ErrorAction SilentlyContinue | Out-Null
         }
         $env:RIMJ_PROBE_DIR = $probeRoot
+        # 独立补盲用例的逐条结论落 TMP，末尾统一回显——门禁日志按尾部截断，
+        # 前几个脚本的 FAIL 明细会被 cargo/产品日志挤掉（EV-137/139/140 实测）。
+        $resultDir = Join-Path $checkData 'indep-results'
+        New-Item -ItemType Directory -Force -Path $resultDir -ErrorAction SilentlyContinue | Out-Null
+        $env:RIMJ_RESULT_DIR = $resultDir
 
         # 批次 6：真实监听 + 真实 socket 的 WS Upgrade 串联（含 /healthz 的 invariant_seq）。
         $env:RIMJ_RECORDS_DIR = $recordsRoot
         $code = Invoke-Step -Label 'serve-smoke' -Command 'python' -Arguments @(
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\serve_smoke.py')
-        )
+        ) -TimeoutMs 180000
         if ($code -ne 0) { $failed += 1 }
 
         # F-036：真实 socket 的真人端到端（收 welcome/options → 发 choose → 打到 end）。
         $code = Invoke-Step -Label 'ws-e2e' -Command 'python' -Arguments @(
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\integration\ws_e2e.py')
-        )
+        ) -TimeoutMs 180000
         if ($code -ne 0) { $failed += 1 }
 
         # F-037：快照恢复（杀进程 → restore → 续打终局）+ 复盘三跳转点对账。
         $code = Invoke-Step -Label 'snapshot-replay' -Command 'python' -Arguments @(
             '-X', 'utf8', '-B', (Join-Path $RepoRoot 'tests\integration\snapshot_replay_case.py')
-        )
+        ) -TimeoutMs 240000
         if ($code -ne 0) { $failed += 1 }
 
         # 测试角色独立补盲（test_design）：桥接字段语义 / 视图契约互认 / WS 边界用例 /
         # 复盘 HTTP 逐字段与越界 / 会话流与座位类型接线 / 前端观战条接线 / 可观测性与隐私。
-        # 每个脚本内部逐条用例独立留证；一条失败不遮蔽其余用例。
+        # 每个脚本内部逐条用例独立留证；一条失败不遮蔽其余用例。单脚本 150s 硬上限：
+        # 任一步挂死只判该步失败（退出码 124），不会吃满整槽预算而丢掉后续证据（EV-137 教训）。
         foreach ($script in @(
             'independent\bridge_contract_checks.py',
             'independent\ws_e2e_checks.py',
@@ -158,10 +165,21 @@ if ($Suite -in @('functional', 'all')) {
             'independent\observability_checks.py'
         )) {
             $label = 'indep-' + [System.IO.Path]::GetFileNameWithoutExtension($script)
+            Write-Log ("[ts] " + (Get-Date -Format 'HH:mm:ss') + " start " + $label)
             $code = Invoke-Step -Label $label -Command 'python' -Arguments @(
                 '-X', 'utf8', '-B', (Join-Path $RepoRoot ('tests\' + $script))
-            )
+            ) -TimeoutMs 150000
+            Write-Log ("[ts] " + (Get-Date -Format 'HH:mm:ss') + " end " + $label + " exit=" + $code)
             if ($code -ne 0) { $failed += 1 }
+        }
+
+        # 独立补盲用例汇总（放最后 → 一定落在日志尾部，不会被截断掉）。
+        Write-Log '===== independent case results ====='
+        foreach ($file in (Get-ChildItem -LiteralPath $resultDir -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object Name)) {
+            Write-Log "----- $($file.Name) -----"
+            foreach ($line in (Get-Content -LiteralPath $file.FullName -Encoding utf8)) {
+                Write-Log $line
+            }
         }
     }
 }

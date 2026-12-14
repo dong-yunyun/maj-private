@@ -24,9 +24,21 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 
 from rimj.config import Config, default_bridge_bin  # noqa: E402
+from rimj import telemetry  # noqa: E402
 from rimj.main import serve  # noqa: E402
 from rimj.server import ws_frame  # noqa: E402
 from rimj.session.match import auto_choice  # noqa: E402
+
+# 产品每步两行阶段日志会把门禁日志顶到截断上限（EV-145 实测），本档静音（计数保留）。
+EMITS = {"count": 0}
+
+
+def _quiet_emit(stage, message, **fields):
+    EMITS["count"] += 1
+    return None
+
+
+telemetry.emit = _quiet_emit
 
 SOCKET_TIMEOUT = 30.0
 DECISION_LIMIT = 20000
@@ -38,6 +50,7 @@ class WsClient:
         self.sock.settimeout(SOCKET_TIMEOUT)
         self.decoder = ws_frame.FrameDecoder(expect_masked=False)
         self.buffer = b""
+        self.frames = []
         self._handshake(port)
 
     def _handshake(self, port):
@@ -67,13 +80,18 @@ class WsClient:
     def next_message(self, timeout=SOCKET_TIMEOUT):
         deadline = time.time() + timeout
         while True:
-            frames = self.decoder.feed(self.buffer)
-            self.buffer = b""
-            if frames:
-                frame = frames[0]
+            # 队列优先：一次 recv 可能解出**多帧**，旧写法只取 frames[0] 会丢掉后续帧，
+            # 表现为「等一帧已经到达的帧」→ 30s 超时（EV-152 的 8 次 failed 即此原因）。
+            if self.frames:
+                frame = self.frames.pop(0)
                 if frame.opcode == ws_frame.OPCODE_CLOSE:
                     return {"type": "__close__"}
                 return json.loads(frame.payload.decode("utf-8"))
+            frames = self.decoder.feed(self.buffer)
+            self.buffer = b""
+            if frames:
+                self.frames.extend(frames)
+                continue
             remaining = deadline - time.time()
             if remaining <= 0:
                 raise TimeoutError("等待下行帧超时（%.1fs）" % (timeout,))
@@ -178,6 +196,8 @@ def main(argv):
             decisions_total += int(detail.split("decisions=")[1].split()[0])
         else:
             failures.append({"seed": seed, "detail": detail})
+            # 逐条立即写 stderr：日志被平台截断时仍能保住失败明细（EV-151 的教训）。
+            print("[nfr-link] FAIL seed=%r %s" % (seed, detail), file=sys.stderr, flush=True)
         if (index + 1) % 10 == 0 or index + 1 == args.games:
             print("[nfr-link] %d/%d games, failures=%d, elapsed=%.1fs"
                   % (index + 1, args.games, len(failures), time.time() - started), flush=True)
