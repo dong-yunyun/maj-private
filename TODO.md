@@ -110,3 +110,21 @@
   - **速度**：AI 决策需满足对局时限（结合人类 20+5/6 思考时间与机器 3s 等口径，由澄清确认），并考虑网络延迟、超时与缓存/降级。
 - 现状差异：当前仅有 `src/rimj/bots/external.py` 的子进程 stdio 简化协议（`action_required`/`choice`，非完整 mjai 事件流），需要 `RIMJ_EXTERNAL_ARGV` 环境变量，默认三个机器座位是 `random`；`heuristic` 目前未拿到 `view`；网页没有模型配置入口；没有密钥加密存储/传输；技术栈此前冻结为 Python 仅标准库、且“传输加密”“Mortal 权重/在线 AI”在范围外——如要实现需重新评估技术栈与安全边界（可能需要加密库/HTTPS/本地代理等）。
 - 涉及范围（预估）：网页模型配置界面与脱敏、服务端密钥存储与加密、AI 调用适配（HTTP/子进程）、决策超时与降级、机器座位注册、策略文档管理与注入、相关测试与安全审计；需要独立需求流程与安全评审。
+
+### 10. Rust 依赖改为构建时动态下载（不持久化在代码仓）——待评估细化
+
+- 状态：待评估/待做（2026-12-15 记录；需求提出人要求先评估细化后放入 TODO，暂不修改）
+- 类型：工程/构建改进（可能涉及冻结技术栈、依赖策略与构建流程变更；评估后按项目流程决定是否作为需求/变更实施）
+- 用户建议：编译时动态下载 Rust 依赖，采用类似于仓库的方式获取，不要持久化放入代码仓占用空间。
+- 现状：
+  - 仓库内有 `.rust/`（本地 Rust 工具链 + Cargo 离线 registry 缓存）；`.gitignore` 已忽略 `.rust/`，但该目录当前仍被基线提交跟踪（约 2600+ 文件，注释记录需要 `git rm -r --cached .rust` 才能真正移出索引）。
+  - `scripts/env.ps1` 把 `CARGO_HOME`/`RUSTUP_HOME` 指向仓库内 `.rust`；`scripts/build.ps1`、`test.ps1`、`stress_engine.ps1` 使用 `--offline` 与 TMP 镜像构建；`Cargo.lock` 未入库，依赖版本靠每次解析。
+  - `engine-bridge/Cargo.toml` 已经有 path 依赖 `riichi-mahjong = { path = "../vendor/riichi-mahjong", features = ["full"] }`；第三方 crates 包含 `serde`/`serde_json`/`sha2`，vendor 引擎还依赖 `flate2`/`prost`/`quick-xml`/`tokio` 等；`vendor/riichi-mahjong` 本身是仓库内冻结源码快照。
+- 评估需要细化的点：
+  1. **对象范围**：①第三方 crates（`.rust/cargo/registry` 缓存）改为构建时从 crates.io/内网镜像下载；②本地 Rust 工具链是否改为按需/系统全局安装、不再入库；③`vendor/riichi-mahjong` 是否改为 git/远端依赖（固定 commit/tag）或在构建时下载解包——还是继续入库以保证引擎零写入/确定性。
+  2. **可复现性**：Cargo.lock 必须入库并锁定精确版本；远程 git 依赖锁定 commit hash；删除/变更依赖时如何审查与回归；与既有 golden/重放确定性要求的关系。
+  3. **网络与离线**：当前需求冻结“离线可构建、仅标准库”等约束与沙箱网络限制；动态下载需要网络/镜像/代理，离线或受限环境如何回退（允许本地缓存/归档？）以及构建失败提示。
+  4. **缓存位置与清理**：下载默认落到仓库外（用户级 `CARGO_HOME` 或 TMP/CI 缓存），避免污染仓库；缓存体积、清理、缓存损坏恢复；`.rust/` 从 git 索引移除的方式与历史体积处理（是否需重写历史）。
+  5. **安全与供应链**：crates 源、校验和/签名、镜像可信度、依赖许可证、版本升级策略；是否引入额外依赖（如新 crate）需遵守既有约束。
+  6. **脚本与文档改造**：`scripts/env.ps1`、`scripts/build.ps1`、`scripts/test.ps1`、`scripts/stress_engine.ps1`、`README`/`AGENTS` 的 `--offline`、TMP 镜像、只读环境假设和 CI 流程；是否需要保留离线模式开关。
+- 后续：先做一次依赖下载/缓存方案评估（含体积对比、构建耗时、离线回退、可复现性验证），再决定实施计划并纳入需求/变更流程。
