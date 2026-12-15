@@ -59,3 +59,10 @@
   - `docs/REQ-20261214-001/ga.md` 的“已知限制”没有列出本项缺口；
   - 本条目是后续补记。
 - 修复方向：实现 `GodViewV1`/`god_view` 或等价的全知复盘投影；WS 侧支持 `replay_seek` 并加载历史记录逐步推送视图（或前端消费 HTTP `/replay/<seed>?step=n`）；补 `replay_seek`/时间轴/三模式的端到端测试与真实浏览器冒烟。
+
+### 6. 白板（z5）显示「白」字，应为空白牌面
+
+- 状态：待做（2026-12-15 记录；按当前“只记录不改”处理）
+- 现象：游戏里白板渲染出「白」字；按用户预期白板应是一张没有字的空白牌面，不需要写「白」。
+- 原因：`web/css/tiles.css` 的 `.tile.z5::after { content: "白"; }` 把白板画成了文字；`web/js/board.js` 的 `tileElement` 对 `z5` 仍加 class `z5`，所以 `::after` 生效。
+- 修复方向：把白板样式改成空白牌面（例如 `.tile.z5::after { content: ""; }`，可保留底色/边框，或给 `.tile.z5` 单独空白样式）；同步检查 `web/selftest.html` 的白板显示；注意 `tests/batch5_checks.py` 目前要求 `.tile.z5::after` 选择器存在，保留该选择器、只改 `content` 即可避免破坏既有断言。
