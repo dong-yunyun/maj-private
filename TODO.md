@@ -42,3 +42,20 @@
 - 22 字段契约没有他家牌河、自家立直/振听标记（部分字段可读但 UI 未全部展示）、向听/待牌/巡目（`turn` 是行动座位号，不是巡目）；需改契约或调整验收口径。
 - 设计文档 F-081 的 `web/app.js`、F-085/DTC-042 的 `selftest.html?case=layout` 与实际实现（多 JS 文件 + 内联脚本）漂移，`selftest.html` 没有真实九区重叠检查。
 - 前端验证仍以源码静态断言为主，快捷键/点击链路缺少浏览器级自动化用例（目前是静态断言 + headless 截图/人工冒烟）。
+
+### 5. 复盘/观战全知视角与时间轴未实现（前期未登记为“不做”）
+
+- 状态：待做（2026-12-15 记录；前期无“不做”决定，属于遗漏未实现）
+- 需求依据：澄清件 REQ-701（P0：跟随/上帝/复盘三模式，复盘为已结束对局**全可见**只读）、REQ-703、REQ-704；设计 `docs/REQ-20261214-001/design-p2.md` 定义 `GodViewV1`（22 字段 + 四家 `hand` + 真实 `wall_remaining`，仅观战/复盘）、桥接 `IF-R10 god_view`、前端上行 `IF-W11 replay_seek`。
+- 当前实现：
+  - `engine-bridge/src` 未实现 `god_view` / `GodViewV1`；
+  - `src/rimj/server/ws_server.py::_on_mode` 对 `mode=replay` 只返回 `spectator.replay({})`（空 view），没有加载历史对局或推送步进视图；`on_text` 未处理上行 `replay_seek`、`hint`；
+  - 前端 `web/js/spectator.js` 的“复盘”按钮只改横幅并发送 `mode` 帧；时间轴 `[n/N]` 没有被真实数据喂过；
+  - HTTP `GET /replay/<seed>?step=n` 有真实重放，但 `engine-bridge/src/main.rs:466-469` 固定取座位 0（东家）的 `PlayerViewV1`（只含该座位视角），不是四家全知；前端也没有消费该接口。
+- 前期记录情况：
+  - 需求与设计把它列为范围内（非“不做”）；
+  - `docs/REQ-20261214-001/env-facts.md:369` 记录了“上帝视角让座 / 复盘只读视图的端到端用例未覆盖”；
+  - `docs/REQ-20261214-001/test-report.md` 的 G-01/G-02 只记录了真实浏览器渲染/布局无自动化并交由提出人人工走查；
+  - `docs/REQ-20261214-001/ga.md` 的“已知限制”没有列出本项缺口；
+  - 本条目是后续补记。
+- 修复方向：实现 `GodViewV1`/`god_view` 或等价的全知复盘投影；WS 侧支持 `replay_seek` 并加载历史记录逐步推送视图（或前端消费 HTTP `/replay/<seed>?step=n`）；补 `replay_seek`/时间轴/三模式的端到端测试与真实浏览器冒烟。
