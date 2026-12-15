@@ -120,11 +120,16 @@
   - 仓库内有 `.rust/`（本地 Rust 工具链 + Cargo 离线 registry 缓存）；`.gitignore` 已忽略 `.rust/`，但该目录当前仍被基线提交跟踪（约 2600+ 文件，注释记录需要 `git rm -r --cached .rust` 才能真正移出索引）。
   - `scripts/env.ps1` 把 `CARGO_HOME`/`RUSTUP_HOME` 指向仓库内 `.rust`；`scripts/build.ps1`、`test.ps1`、`stress_engine.ps1` 使用 `--offline` 与 TMP 镜像构建；`Cargo.lock` 未入库，依赖版本靠每次解析。
   - `engine-bridge/Cargo.toml` 已经有 path 依赖 `riichi-mahjong = { path = "../vendor/riichi-mahjong", features = ["full"] }`；第三方 crates 包含 `serde`/`serde_json`/`sha2`，vendor 引擎还依赖 `flate2`/`prost`/`quick-xml`/`tokio` 等；`vendor/riichi-mahjong` 本身是仓库内冻结源码快照。
-- 评估需要细化的点：
-  1. **对象范围**：①第三方 crates（`.rust/cargo/registry` 缓存）改为构建时从 crates.io/内网镜像下载；②本地 Rust 工具链是否改为按需/系统全局安装、不再入库；③`vendor/riichi-mahjong` 是否改为 git/远端依赖（固定 commit/tag）或在构建时下载解包——还是继续入库以保证引擎零写入/确定性。
-  2. **可复现性**：Cargo.lock 必须入库并锁定精确版本；远程 git 依赖锁定 commit hash；删除/变更依赖时如何审查与回归；与既有 golden/重放确定性要求的关系。
-  3. **网络与离线**：当前需求冻结“离线可构建、仅标准库”等约束与沙箱网络限制；动态下载需要网络/镜像/代理，离线或受限环境如何回退（允许本地缓存/归档？）以及构建失败提示。
-  4. **缓存位置与清理**：下载默认落到仓库外（用户级 `CARGO_HOME` 或 TMP/CI 缓存），避免污染仓库；缓存体积、清理、缓存损坏恢复；`.rust/` 从 git 索引移除的方式与历史体积处理（是否需重写历史）。
-  5. **安全与供应链**：crates 源、校验和/签名、镜像可信度、依赖许可证、版本升级策略；是否引入额外依赖（如新 crate）需遵守既有约束。
-  6. **脚本与文档改造**：`scripts/env.ps1`、`scripts/build.ps1`、`scripts/test.ps1`、`scripts/stress_engine.ps1`、`README`/`AGENTS` 的 `--offline`、TMP 镜像、只读环境假设和 CI 流程；是否需要保留离线模式开关。
-- 后续：先做一次依赖下载/缓存方案评估（含体积对比、构建耗时、离线回退、可复现性验证），再决定实施计划并纳入需求/变更流程。
+- 已确认口径（2026-12-15）：
+  1. **范围**：有官方链接的 Rust 依赖（第三方 crates 走官方 crates.io、Rust 工具链走官方 rustup、厂商引擎走上游官方仓库/发布包）都改为构建时从官方源下载；本地下载后缓存，后续构建直接复用缓存，不重复下载。
+  2. **可复现性**：先按**锁定版本配套信息**适配——第三方依赖用 `Cargo.lock` 锁定精确版本，git 依赖锁定 commit/tag，Rust 工具链锁定版本（如 `rust-toolchain.toml` 或等效配置），确保同一份源码 + 同一套锁定依赖信息得到一致构建结果；动态下载只改变获取方式，不改变版本。
+  3. **网络边界**：构建阶段需要网络；按当前设计，发包/游戏启动与打牌运行**不依赖网络**（后续 AI 接入若启用网络模型另属第 9 条范围）。
+  4. **缓存**：下载缓存存放在当前项目的代码仓目录内（例如 `.rust/` 或约定的本地缓存目录），但**不持久化进 git**；构建脚本提供删除缓存的命令，可清空缓存后重新下载；`.rust/` 需从 git 索引移除（目标做法 `git rm -r --cached .rust`，本地缓存目录保留在工作区并继续被 `.gitignore` 忽略）。
+  5. **版本选择**：当前先按锁定版本配套信息适配（锁定精确版本/commit/toolchain），不做浮动版本自动升级。
+  6. **脚本与文档**：改造构建相关脚本与文档；在项目根目录新增 `build/` 目录存放构建相关脚本（与现有 `scripts/` 的分工/迁移方式在实现时确认，如构建/依赖下载/清理脚本移入 `build/`，服务/测试/其它脚本保持或另行说明）；同步更新 `README.md`、`AGENTS.md`、`docs` 中相关说明。
+- 仍需细化/实现时确认：
+  - 各官方源的具体地址/镜像与失败重试/校验和策略；
+  - 缓存目录命名与清理命令入口（是否提供 `--clean`/独立脚本）；
+  - `vendor/riichi-mahjong` 用 git 依赖还是官方发布包、锁定的 commit/tag；
+  - `scripts/` → `build/` 的迁移范围、`env.ps1`/`build.ps1`/`test.ps1`/`stress_engine.ps1` 的改造与兼容性；
+  - `.rust/` 从 git 索引移除与提交历史的处理（只改索引还是重写历史另评估）。
