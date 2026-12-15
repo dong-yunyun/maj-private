@@ -27,7 +27,14 @@
 - 原因：`engine-bridge/src/project.rs` 的 `discards` 只投影了观察者自己的 `me.discards`（平铺数组），计划书规定的是四家牌河数组（`[Vec<String>; 4]`）；`melds_public` 只含四家副露，设计中的 `event` 下行帧尚未实现，前端 `board.js` 只能渲染 `view.discards`。22 字段的名称/数量不变，属于 `discards` 形状偏离原计划。
 - 修复方向：把桥接投影的 `discards` 改成四家嵌套数组，同步更新 `src/rimj/session/match.py` 的 recheck 取自家牌河方式、前端 `board.js` 渲染四家牌河、测试样例与断言；或在契约评审后改走事件帧方案。
 
-### 3. 其它已知界面/协议缺口（此前排查发现，待排期）
+### 3. 赤宝牌（赤五）在实时界面没有红色标记
+- 状态：待做（2026-12-15 记录；按需求提出人要求先记录，不改代码）
+- 现象：实时页面摸到赤五时看起来与普通五相同（无红色文字、右下角无红点）；只有 `web/selftest.html` 里用 `{ aka: true }` 手工构造的示例能显示赤宝牌样式。
+- 样式现状：`web/css/tiles.css` 里 `.tile.aka { color: var(--aka-ink); }`（`--aka-ink: #c0392b`）把牌面文字变红，`.tile.aka::before` 在右下角画红点；底色仍是 `#F5F2E8`，不是整张牌变红。
+- 原因：`engine-bridge/src/project.rs` 用 `tile_name(tile.tile_type())` 序列化牌面，赤五与普通五都输出 `5m`/`5p`/`5s`，视图与动作串里没有 aka 标记；`web/js/board.js` 的 `renderView` 渲染手牌/摸牌/牌河/副露时也没有传 `aka: true`。也就是样式有定义，但 `aka` 信息没有从桥接传到前端。
+- 修复方向：在桥接投影中保留赤五标识（例如用 `0m`/`0p`/`0s` 约定或单独的 aka 标记/字段），同步 `web/js/board.js` 在渲染时传 `aka: true`、更新 `tests/` 中相关样例与断言；注意 `PlayerViewV1` 22 字段契约与 `tests/isolation/check_static.py` 的字段白名单/测试。
+
+### 4. 其它已知界面/协议缺口（此前排查发现，待排期）
 - `src/rimj/server/ws_server.py` 未处理上行 `replay_seek`、`hint` 帧；前端 `actions.js` 会发送但服务端静默忽略，复盘时间轴 `[n/N]` 也没有被真实数据喂过。
 - 设计 IF-W05 的 `end` 帧形状与 `src/rimj/main.py` 实际下发字段不一致。
 - 跟随视角的 `masked` 占位没有在界面上按 `concealed_count` 渲染牌背，仅显示遮蔽文案。
